@@ -256,7 +256,7 @@ export function IssueDetailView({
         </div>
 
         <div
-          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px border-t"
+          className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.75fr)_minmax(0,1.75fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.85fr)] gap-px border-t"
           style={{
             borderColor: "var(--border-hairline)",
             backgroundColor: "var(--border-hairline)",
@@ -283,11 +283,11 @@ export function IssueDetailView({
           </div>
 
           <div
-            className="p-3.5"
+            className="p-3.5 min-w-0"
             style={{ backgroundColor: "var(--bg-surface-2)" }}
           >
             <div className="caption-mono">SDK</div>
-            <div className="mt-1 font-mono text-[13px] truncate" title={sdkLabel}>
+            <div className="mt-1 font-mono text-[13px] break-words" title={sdkLabel}>
               {sdkLabel}
             </div>
           </div>

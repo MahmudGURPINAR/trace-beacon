@@ -125,11 +125,11 @@ export function ProjectsSdkView({
   }
 
   const pythonSnippet = selectedProject
-    ? `import trace_beacon\n\ntrace_beacon.init("${API_BASE_URL}", "${selectedProject.api_key}")`
+    ? `import trace_beacon\ntrace_beacon.init(\n    "${API_BASE_URL}",\n    "${selectedProject.api_key}",\n)`
     : "";
 
   const jsSnippet = selectedProject
-    ? `import traceBeacon from "./sdks/js/trace-beacon.js";\n\ntraceBeacon.init("${API_BASE_URL}", "${selectedProject.api_key}");`
+    ? `import traceBeacon from "./sdks/js/trace-beacon.js";\ntraceBeacon.init(\n  "${API_BASE_URL}",\n  "${selectedProject.api_key}",\n);`
     : "";
 
   return (
@@ -430,7 +430,7 @@ export function ProjectsSdkView({
             <div className="p-4 space-y-2.5">
               {selectedProject ? (
                 <>
-                  <pre className="tb-inset m-0 overflow-x-auto p-3 font-mono text-[13px] leading-[20px]">
+                  <pre className="tb-inset m-0 whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-[19px]">
                     <code>{pythonSnippet}</code>
                   </pre>
                   <p className="caption-mono break-words">
@@ -487,7 +487,7 @@ export function ProjectsSdkView({
             <div className="p-4 space-y-2.5">
               {selectedProject ? (
                 <>
-                  <pre className="tb-inset m-0 overflow-x-auto p-3 font-mono text-[13px] leading-[20px]">
+                  <pre className="tb-inset m-0 whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-[19px]">
                     <code>{jsSnippet}</code>
                   </pre>
                   <p className="caption-mono break-words">

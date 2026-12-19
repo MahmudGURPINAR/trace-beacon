@@ -86,26 +86,6 @@ export function HourlyChart({
                       : "transparent",
                   }}
                 >
-                  {isHovered && (
-                    <span
-                      role="tooltip"
-                      className="pointer-events-none absolute -top-9 z-20 whitespace-nowrap rounded-[6px] border px-2 py-1 caption-mono tabular-nums"
-                      style={{
-                        backgroundColor: "var(--bg-surface)",
-                        borderColor: "var(--border-strong)",
-                        color: "var(--text-ink)",
-                        boxShadow: "var(--shadow-subtle)",
-                        left: idx < 3 ? "0" : idx > buckets.length - 4 ? "auto" : "50%",
-                        right: idx > buckets.length - 4 ? "0" : "auto",
-                        transform:
-                          idx < 3 || idx > buckets.length - 4
-                            ? "none"
-                            : "translateX(-50%)",
-                      }}
-                    >
-                      {formatBucketHour(bucket.hour)} · {bucket.count} olay
-                    </span>
-                  )}
                   <span
                     className="block w-full rounded-t-[2px] transition-colors duration-150"
                     style={{

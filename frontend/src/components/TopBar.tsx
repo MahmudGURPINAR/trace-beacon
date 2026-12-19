@@ -45,19 +45,28 @@ export function TopBar({
             aria-label="trace-beacon ana sayfa"
           >
             <svg
-              width="20"
-              height="20"
+              width="24"
+              height="24"
               viewBox="0 0 24 24"
               fill="none"
+              xmlns="http://www.w3.org/2000/svg"
               aria-hidden="true"
             >
               <path
-                d="M12 3.5L21 19.5H3L12 3.5Z"
+                d="M 21.36 10.35 A 9.5 9.5 0 1 1 13.65 2.64"
                 stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinejoin="round"
+                strokeWidth="1.8"
+                strokeLinecap="round"
               />
-              <circle cx="12" cy="14.5" r="1.75" fill="currentColor" />
+              <path
+                d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeOpacity="0.55"
+              />
+              <circle cx="12" cy="12" r="2.1" fill="currentColor" />
+              <circle cx="18.7" cy="5.3" r="2.1" fill="currentColor" />
             </svg>
             <span className="font-mono text-[14px] font-semibold tracking-[-0.02em]">
               trace-beacon
