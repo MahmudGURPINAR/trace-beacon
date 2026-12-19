@@ -19,7 +19,7 @@ from .config import (
 from .database import init_db
 from .models import HealthResponse
 from .rate_limiter import SlidingWindowRateLimiter
-from .routers import alerts, ingest, issues, projects, stream
+from .routers import alerts, ingest, issues, lab, projects, stream
 from .sse import EventBroker
 
 
@@ -67,6 +67,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(issues.router)
     application.include_router(alerts.router)
     application.include_router(stream.router)
+    application.include_router(lab.router)
 
     return application
 

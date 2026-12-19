@@ -102,21 +102,41 @@ def generate_api_key() -> str:
 
 
 @contextmanager
-def get_connection(db_path: Path | str) -> Iterator[sqlite3.Connection]:
+def get_connection(
+    db_path: Path | str,
+    *,
+    immediate: bool = False,
+) -> Iterator[sqlite3.Connection]:
     """Open a SQLite WAL connection and guarantee conn.close() in finally."""
     raw_path = str(db_path)
     if raw_path != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(raw_path, timeout=5.0, check_same_thread=False)
+    isolation_level = None if immediate else ""
+    conn = sqlite3.connect(
+        raw_path,
+        timeout=5.0,
+        isolation_level=isolation_level,
+        check_same_thread=False,
+    )
     conn.row_factory = sqlite3.Row
     try:
+        conn.execute("PRAGMA busy_timeout=5000;")
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute("PRAGMA foreign_keys=ON;")
-        conn.execute("PRAGMA busy_timeout=5000;")
+        if immediate:
+            conn.execute("BEGIN IMMEDIATE;")
         yield conn
-        conn.commit()
+        if immediate:
+            if conn.in_transaction:
+                conn.execute("COMMIT;")
+        else:
+            conn.commit()
     except Exception:
-        conn.rollback()
+        if immediate:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+        else:
+            conn.rollback()
         raise
     finally:
         conn.close()
@@ -124,7 +144,7 @@ def get_connection(db_path: Path | str) -> Iterator[sqlite3.Connection]:
 
 def init_db(db_path: Path | str) -> None:
     """Create schema tables/indexes and seed a single default project when empty."""
-    with get_connection(db_path) as conn:
+    with get_connection(db_path, immediate=True) as conn:
         for statement in SCHEMA_STATEMENTS:
             conn.execute(statement)
 

@@ -10,6 +10,13 @@ from .database import format_utc_iso, parse_utc_iso
 
 IssueStatus = Literal["open", "reopened", "resolved", "ignored"]
 EventLevel = Literal["debug", "info", "warning", "error", "fatal"]
+LabScenario = Literal[
+    "zero_division",
+    "key_error",
+    "sensitive_payload",
+    "regression",
+    "spike_storm",
+]
 
 
 class HealthResponse(BaseModel):
@@ -172,3 +179,30 @@ class SpikeAlertItem(BaseModel):
 
 class AlertListResponse(BaseModel):
     items: list[SpikeAlertItem]
+
+
+class LabTriggerRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str = Field(..., min_length=1, max_length=100)
+    scenario: LabScenario
+
+    @field_validator("project_id")
+    @classmethod
+    def _strip_project_id(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("project_id must not be blank")
+        return stripped
+
+
+class LabTriggerResponse(BaseModel):
+    scenario: LabScenario
+    project_id: str
+    sent_count: int
+    delivered_count: int
+    issue_id: str | None = None
+    status: IssueStatus | None = None
+    reopened: bool = False
+    spike_triggered: bool = False
+    detail: str

@@ -107,6 +107,32 @@ def get_project_by_api_key(db_path: Path | str, api_key: str) -> dict[str, Any] 
     return dict(row)
 
 
+def get_project_by_id(db_path: Path | str, project_id: str) -> dict[str, Any] | None:
+    """Look up a project by its ID."""
+    if not project_id:
+        return None
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, name, api_key, created_at FROM projects WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_issue_by_fingerprint(
+    db_path: Path | str,
+    project_id: str,
+    fingerprint: str,
+) -> IssueSummary | None:
+    """Look up an issue by project ID and fingerprint."""
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM issues WHERE project_id = ? AND fingerprint = ?",
+            (project_id, fingerprint),
+        ).fetchone()
+    return _row_to_issue_summary(row) if row is not None else None
+
+
 def ingest_event(
     settings: Settings,
     broker: EventBroker,
@@ -147,7 +173,7 @@ def ingest_event(
     spike_triggered = False
     spike_payload: dict[str, Any] | None = None
 
-    with get_connection(settings.db_path) as conn:
+    with get_connection(settings.db_path, immediate=True) as conn:
         existing = conn.execute(
             "SELECT id, status, occurrence_count FROM issues WHERE project_id = ? AND fingerprint = ?",
             (project_id, fingerprint),
@@ -347,7 +373,7 @@ def create_project(db_path: Path | str, name: str) -> ProjectSummary:
     api_key = generate_api_key()
     created_at = utc_now_iso()
     try:
-        with get_connection(db_path) as conn:
+        with get_connection(db_path, immediate=True) as conn:
             conn.execute(
                 "INSERT INTO projects (id, name, api_key, created_at) VALUES (?, ?, ?, ?)",
                 (project_id, name, api_key, created_at),
@@ -367,7 +393,7 @@ def create_project(db_path: Path | str, name: str) -> ProjectSummary:
 
 def delete_project(db_path: Path | str, broker: EventBroker, project_id: str) -> bool:
     """Delete a project and cascade all related issues, events, and alerts."""
-    with get_connection(db_path) as conn:
+    with get_connection(db_path, immediate=True) as conn:
         cursor = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
         deleted = cursor.rowcount > 0
 
@@ -382,7 +408,7 @@ def clear_project_events(
     project_id: str,
 ) -> ProjectClearResponse | None:
     """Delete all events, issues, and spike alerts for a project while keeping the project."""
-    with get_connection(db_path) as conn:
+    with get_connection(db_path, immediate=True) as conn:
         exists = conn.execute(
             "SELECT id FROM projects WHERE id = ?",
             (project_id,),
@@ -523,7 +549,7 @@ def update_issue_status(
     status: IssueStatus,
 ) -> IssueSummary | None:
     """Update an issue's status and publish an issue_updated SSE event."""
-    with get_connection(db_path) as conn:
+    with get_connection(db_path, immediate=True) as conn:
         cursor = conn.execute(
             "UPDATE issues SET status = ? WHERE id = ?",
             (status, issue_id),
@@ -625,7 +651,7 @@ def list_alerts(
 
 def acknowledge_alert(db_path: Path | str, alert_id: str) -> SpikeAlertItem | None:
     """Mark a spike alert as acknowledged."""
-    with get_connection(db_path) as conn:
+    with get_connection(db_path, immediate=True) as conn:
         cursor = conn.execute(
             "UPDATE spike_alerts SET acknowledged = 1 WHERE id = ?",
             (alert_id,),
