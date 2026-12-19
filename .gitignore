@@ -1,0 +1,33 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+
+# SQLite & Runtime Data
+*.db
+*.db-wal
+*.db-shm
+backend/data/
+
+# Environment & Logs
+.env
+.env.*
+*.log
+
+# Local-only documentation (NEVER push to GitHub)
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
