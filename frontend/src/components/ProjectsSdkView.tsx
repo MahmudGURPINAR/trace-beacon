@@ -1,0 +1,514 @@
+import { useEffect, useState } from "react";
+import { Check, Copy, Eraser, Plus, Trash2 } from "lucide-react";
+import type { ProjectSummary } from "../types/api";
+import {
+  API_BASE_URL,
+  ApiError,
+  clearProjectEvents,
+  createProject,
+  deleteProject,
+} from "../lib/api";
+import { copyToClipboard, formatDateTime } from "../lib/format";
+
+interface ProjectsSdkViewProps {
+  projects: ProjectSummary[];
+  onProjectsChanged: () => Promise<void>;
+}
+
+type ConfirmAction =
+  | { type: "clear"; projectId: string }
+  | { type: "delete"; projectId: string }
+  | null;
+
+export function ProjectsSdkView({
+  projects,
+  onProjectsChanged,
+}: ProjectsSdkViewProps) {
+  const [newProjectName, setNewProjectName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
+  const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (projects.length === 0) {
+      setSelectedProjectId("");
+      return;
+    }
+    if (!projects.some((p) => p.id === selectedProjectId)) {
+      setSelectedProjectId(projects[0].id);
+    }
+  }, [projects, selectedProjectId]);
+
+  const selectedProject =
+    projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
+
+  async function handleCreateProject(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = newProjectName.trim();
+    if (!trimmed) {
+      setFormError("Lütfen bir proje adı girin.");
+      return;
+    }
+
+    setCreating(true);
+    setFormError(null);
+    setFeedback(null);
+    try {
+      const created = await createProject(trimmed);
+      setNewProjectName("");
+      setSelectedProjectId(created.id);
+      setFeedback(`"${created.name}" projesi oluşturuldu.`);
+      await onProjectsChanged();
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 409) {
+        setFormError("Bu isimde bir proje zaten mevcut.");
+      } else {
+        setFormError(
+          err instanceof Error ? err.message : "Proje oluşturulamadı."
+        );
+      }
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleConfirmClear(project: ProjectSummary) {
+    setBusyProjectId(project.id);
+    setFormError(null);
+    setFeedback(null);
+    try {
+      const res = await clearProjectEvents(project.id);
+      setFeedback(
+        `"${project.name}" temizlendi (${res.deleted_issues} hata, ${res.deleted_events} olay silindi).`
+      );
+      setConfirmAction(null);
+      await onProjectsChanged();
+    } catch (err: unknown) {
+      setFormError(
+        err instanceof Error ? err.message : "Kayıtlar temizlenemedi."
+      );
+    } finally {
+      setBusyProjectId(null);
+    }
+  }
+
+  async function handleConfirmDelete(project: ProjectSummary) {
+    setBusyProjectId(project.id);
+    setFormError(null);
+    setFeedback(null);
+    try {
+      await deleteProject(project.id);
+      setFeedback(`"${project.name}" projesi kalıcı olarak silindi.`);
+      setConfirmAction(null);
+      await onProjectsChanged();
+    } catch (err: unknown) {
+      setFormError(
+        err instanceof Error ? err.message : "Proje silinemedi."
+      );
+    } finally {
+      setBusyProjectId(null);
+    }
+  }
+
+  async function handleCopy(key: string, text: string) {
+    const ok = await copyToClipboard(text);
+    if (!ok) return;
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((current) => (current === key ? null : current));
+    }, 1500);
+  }
+
+  const pythonSnippet = selectedProject
+    ? `import trace_beacon\n\ntrace_beacon.init("${API_BASE_URL}", "${selectedProject.api_key}")`
+    : "";
+
+  const jsSnippet = selectedProject
+    ? `import traceBeacon from "./sdks/js/trace-beacon.js";\n\ntraceBeacon.init("${API_BASE_URL}", "${selectedProject.api_key}");`
+    : "";
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="tb-page-title">Projeler & SDK kurulumu</h1>
+        <p className="mt-1 text-[13px]" style={{ color: "var(--text-body)" }}>
+          Proje API Key yönetimi ve sıfır bağımlılıklı 3 satırlık SDK entegrasyonu.
+        </p>
+      </div>
+
+      {formError && (
+        <div
+          className="rounded-[8px] border px-4 py-3 text-[13px]"
+          style={{
+            backgroundColor: "var(--sem-error-soft)",
+            borderColor: "var(--sem-error-border)",
+            color: "var(--sem-error-text)",
+          }}
+          role="alert"
+        >
+          {formError}
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          className="rounded-[8px] border px-4 py-3 text-[13px]"
+          style={{
+            backgroundColor: "var(--sem-info-soft)",
+            borderColor: "var(--sem-info-border)",
+            color: "var(--text-ink)",
+          }}
+          role="status"
+        >
+          {feedback}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-7">
+          <form
+            onSubmit={(e) => void handleCreateProject(e)}
+            className="tb-panel p-4"
+          >
+            <label
+              htmlFor="new-project-name"
+              className="block tb-section-title mb-2"
+            >
+              Yeni proje oluştur
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="new-project-name"
+                type="text"
+                value={newProjectName}
+                onChange={(e) => setNewProjectName(e.target.value)}
+                placeholder="Örn: Ödeme Servisi"
+                maxLength={120}
+                className="tb-input flex-1 min-w-[200px]"
+              />
+              <button
+                type="submit"
+                disabled={creating}
+                className="tb-btn tb-btn-primary"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {creating ? "Oluşturuluyor..." : "Proje Oluştur"}
+              </button>
+            </div>
+          </form>
+
+          <section className="tb-panel overflow-hidden" aria-label="Proje listesi">
+            <div
+              className="flex items-center justify-between border-b px-4 py-2.5"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface-2)",
+              }}
+            >
+              <h2 className="tb-section-title">Projeler</h2>
+              <span className="caption-mono tabular-nums">
+                {projects.length} proje
+              </span>
+            </div>
+
+            {projects.length === 0 ? (
+              <div className="px-4 py-10 text-center text-[13px]" style={{ color: "var(--text-body)" }}>
+                Henüz proje yok. Yukarıdaki formdan ilk projenizi oluşturun.
+              </div>
+            ) : (
+              <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+                {projects.map((project) => {
+                  const isSelected = selectedProject?.id === project.id;
+                  const isConfirmClear =
+                    confirmAction?.type === "clear" &&
+                    confirmAction.projectId === project.id;
+                  const isConfirmDelete =
+                    confirmAction?.type === "delete" &&
+                    confirmAction.projectId === project.id;
+                  const isBusy = busyProjectId === project.id;
+
+                  return (
+                    <div
+                      key={project.id}
+                      className="p-4 transition-colors duration-150"
+                      style={{
+                        borderColor: "var(--border-hairline)",
+                        backgroundColor: isSelected
+                          ? "var(--bg-surface-2)"
+                          : "var(--bg-surface)",
+                      }}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProjectId(project.id)}
+                          className="text-left cursor-pointer min-w-0 flex-1"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="font-medium text-[14px] truncate"
+                              style={{ color: "var(--text-ink)" }}
+                            >
+                              {project.name}
+                            </span>
+                            {isSelected && (
+                              <span
+                                className="rounded-[4px] border px-1.5 py-0.5 caption-mono"
+                                style={{
+                                  borderColor: "var(--border-strong)",
+                                  color: "var(--text-ink)",
+                                }}
+                              >
+                                SDK seçili
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 caption-mono tabular-nums">
+                            <span>{project.open_issues_count} açık hata</span>
+                            <span>·</span>
+                            <span>{project.total_events_count} toplam olay</span>
+                            <span>·</span>
+                            <span>{formatDateTime(project.created_at)}</span>
+                          </div>
+                        </button>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <div
+                          className="flex items-center gap-2 rounded-[6px] border px-2.5 py-1 min-w-0 max-w-full"
+                          style={{
+                            borderColor: "var(--border-hairline)",
+                            backgroundColor: "var(--bg-canvas)",
+                          }}
+                        >
+                          <span className="caption-mono shrink-0">API Key</span>
+                          <code className="font-mono text-[12px] min-w-0 truncate max-w-[200px] sm:max-w-[280px]">
+                            {project.api_key}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopy(`key-${project.id}`, project.api_key)
+                            }
+                            className="inline-flex items-center gap-1 caption-mono cursor-pointer hover:underline shrink-0"
+                            style={{ color: "var(--text-ink)" }}
+                            aria-label={`${project.name} API Key kopyala`}
+                          >
+                            {copiedKey === `key-${project.id}` ? (
+                              <>
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                                Kopyalandı
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" aria-hidden="true" />
+                                Kopyala
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isConfirmClear ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleConfirmClear(project)}
+                                disabled={isBusy}
+                                className="tb-btn tb-btn-danger"
+                              >
+                                {isBusy ? "Temizleniyor..." : "Onayla: Temizle"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction(null)}
+                                disabled={isBusy}
+                                className="tb-btn"
+                              >
+                                Vazgeç
+                              </button>
+                            </>
+                          ) : isConfirmDelete ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => void handleConfirmDelete(project)}
+                                disabled={isBusy}
+                                className="tb-btn tb-btn-danger"
+                              >
+                                {isBusy ? "Siliniyor..." : "Onayla: Sil"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmAction(null)}
+                                disabled={isBusy}
+                                className="tb-btn"
+                              >
+                                Vazgeç
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    type: "clear",
+                                    projectId: project.id,
+                                  })
+                                }
+                                className="tb-btn"
+                              >
+                                <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
+                                Kayıtları temizle
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    type: "delete",
+                                    projectId: project.id,
+                                  })
+                                }
+                                className="tb-btn"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Projeyi sil
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        <div className="space-y-4 lg:col-span-5">
+          <section className="tb-panel overflow-hidden">
+            <div
+              className="flex items-center justify-between border-b px-4 py-2.5"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface-2)",
+              }}
+            >
+              <div>
+                <h2 className="tb-section-title">Python SDK</h2>
+                <p className="caption-mono">
+                  {selectedProject ? selectedProject.name : "Proje seçin"}
+                </p>
+              </div>
+              {selectedProject && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopy("py-sdk", pythonSnippet)}
+                  className="tb-btn h-7 px-2.5 text-[12px]"
+                >
+                  {copiedKey === "py-sdk" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      Kopyalandı
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      Kopyala
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            <div className="p-4 space-y-2.5">
+              {selectedProject ? (
+                <>
+                  <pre className="tb-inset m-0 overflow-x-auto p-3 font-mono text-[13px] leading-[20px]">
+                    <code>{pythonSnippet}</code>
+                  </pre>
+                  <p className="caption-mono break-words">
+                    Sıfır dış bağımlılık ·{" "}
+                    <code style={{ color: "var(--text-body)" }}>
+                      sdks/python/trace_beacon.py
+                    </code>{" "}
+                    veya{" "}
+                    <code style={{ color: "var(--text-body)" }}>
+                      pip install -e sdks/python
+                    </code>
+                  </p>
+                </>
+              ) : (
+                <p className="caption-mono">Kurulum kodu için önce proje oluşturun.</p>
+              )}
+            </div>
+          </section>
+
+          <section className="tb-panel overflow-hidden">
+            <div
+              className="flex items-center justify-between border-b px-4 py-2.5"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface-2)",
+              }}
+            >
+              <div>
+                <h2 className="tb-section-title">JavaScript SDK</h2>
+                <p className="caption-mono">
+                  {selectedProject ? selectedProject.name : "Proje seçin"}
+                </p>
+              </div>
+              {selectedProject && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopy("js-sdk", jsSnippet)}
+                  className="tb-btn h-7 px-2.5 text-[12px]"
+                >
+                  {copiedKey === "js-sdk" ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      Kopyalandı
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                      Kopyala
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+            <div className="p-4 space-y-2.5">
+              {selectedProject ? (
+                <>
+                  <pre className="tb-inset m-0 overflow-x-auto p-3 font-mono text-[13px] leading-[20px]">
+                    <code>{jsSnippet}</code>
+                  </pre>
+                  <p className="caption-mono break-words">
+                    Sıfır dış bağımlılık · ESM (
+                    <code style={{ color: "var(--text-body)" }}>
+                      window.onerror
+                    </code>{" "}
+                    +{" "}
+                    <code style={{ color: "var(--text-body)" }}>
+                      unhandledrejection
+                    </code>{" "}
+                    otomatik bağlanır)
+                  </p>
+                </>
+              ) : (
+                <p className="caption-mono">Kurulum kodu için önce proje oluşturun.</p>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
