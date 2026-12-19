@@ -1,4 +1,4 @@
-"""Stage 2 live integration tests: Python SDK, JS SDK (Node 24), fail-safe, and Test Lab."""
+"""Live integration tests: Python SDK, JS SDK (Node 24), fail-safe, and Test Lab."""
 
 from __future__ import annotations
 
