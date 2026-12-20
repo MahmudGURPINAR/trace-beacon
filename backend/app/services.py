@@ -6,7 +6,7 @@ import json
 import secrets
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -580,7 +580,7 @@ def get_hourly_stats(
     project_id: str | None = None,
 ) -> HourlyStatsResponse:
     """Return real zero-filled UTC hourly event counts over the last 24 hours."""
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     current_hour = now_utc.replace(minute=0, second=0, microsecond=0)
     start_hour = current_hour - timedelta(hours=23)
     start_iso = format_utc_iso(start_hour)

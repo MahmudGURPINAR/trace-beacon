@@ -8,18 +8,17 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi.testclient import TestClient
-
 from app.config import Settings
 from app.database import format_utc_iso
 from app.main import create_app
 from app.sse import EventBroker
 from conftest import _assert_sqlite_files_unlocked_and_removed, make_event_payload
+from fastapi.testclient import TestClient
 
 
 def _parse_sse_frame(raw_frame: str) -> tuple[str, dict[str, Any]]:
@@ -225,7 +224,7 @@ def test_hourly_stats_empty_zero_filled_and_real_ingest_counts(
     bucket_hours = [bucket["hour"] for bucket in empty_stats["buckets"]]
     assert bucket_hours == sorted(bucket_hours)
     assert len(set(bucket_hours)) == 24
-    expected_current_hour = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:00:00Z")
+    expected_current_hour = datetime.now(UTC).strftime("%Y-%m-%dT%H:00:00Z")
     assert bucket_hours[-1] == expected_current_hour
 
     # Ingest real events across two projects
@@ -267,7 +266,7 @@ def test_hourly_stats_empty_zero_filled_and_real_ingest_counts(
     assert other_stats["buckets"][-1]["count"] == 1
 
     # Insert one historical event 3 hours ago and one out-of-window event 26 hours ago
-    now_utc = datetime.now(timezone.utc)
+    now_utc = datetime.now(UTC)
     three_hours_ago = format_utc_iso(now_utc - timedelta(hours=3))
     too_old = format_utc_iso(now_utc - timedelta(hours=26))
     conn = sqlite3.connect(str(db_path))

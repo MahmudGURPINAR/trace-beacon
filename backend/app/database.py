@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 DEFAULT_PROJECT_NAME = "Varsayılan Demo Projesi"
@@ -76,13 +76,13 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
 
 def format_utc_iso(dt: datetime) -> str:
     """Format a datetime as deterministic UTC ISO-8601 (YYYY-MM-DDTHH:MM:SS.ffffffZ)."""
-    utc_dt = dt.astimezone(timezone.utc) if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    utc_dt = dt.astimezone(UTC) if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
     return utc_dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
 def utc_now_iso() -> str:
     """Return current UTC timestamp in deterministic ISO-8601 format."""
-    return format_utc_iso(datetime.now(timezone.utc))
+    return format_utc_iso(datetime.now(UTC))
 
 
 def parse_utc_iso(value: str) -> datetime:
@@ -92,8 +92,8 @@ def parse_utc_iso(value: str) -> datetime:
         normalized = normalized[:-1] + "+00:00"
     dt = datetime.fromisoformat(normalized)
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def generate_api_key() -> str:

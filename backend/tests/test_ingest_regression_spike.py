@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi.testclient import TestClient
-
 from app.database import DEFAULT_PROJECT_NAME, format_utc_iso, init_db
 from conftest import make_event_payload
+from fastapi.testclient import TestClient
 
 
 def test_first_startup_seeds_only_default_demo_project_with_zero_fake_data(
@@ -301,7 +300,7 @@ def test_spike_alert_5min_10_events_cooldown_and_acknowledge(
     assert still_cooling.json()["spike_triggered"] is False
 
     # Backdate previous alert beyond 5-minute cooldown -> next event triggers a new spike alert
-    expired_ts = format_utc_iso(datetime.now(timezone.utc) - timedelta(minutes=6))
+    expired_ts = format_utc_iso(datetime.now(UTC) - timedelta(minutes=6))
     conn = sqlite3.connect(str(db_path))
     try:
         conn.execute(

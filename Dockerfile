@@ -15,7 +15,7 @@ WORKDIR /app
 COPY backend/requirements.txt ./backend/requirements.txt
 RUN pip install --no-cache-dir -r backend/requirements.txt
 
-COPY backend/ ./backend/
+COPY backend/app/ ./backend/app/
 COPY sdks/python/ ./sdks/python/
 
 RUN useradd --create-home --shell /bin/sh appuser \

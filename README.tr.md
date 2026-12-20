@@ -164,6 +164,7 @@ Tüm çalışma zamanı parametreleri ortam değişkenleriyle özelleştirilebil
 | `TRACE_BEACON_HOST` | `127.0.0.1` | Backend dinleme adresi |
 | `TRACE_BEACON_PORT` | `8010` | Backend HTTP portu |
 | `TRACE_BEACON_CORS_ORIGINS` | `http://localhost:5174,http://127.0.0.1:5174` | Virgülle ayrılmış ek izinli CORS kaynakları |
+| `TRACE_BEACON_LAB_INGEST_BASE_URL` | *(otomatik; Docker: `http://127.0.0.1:8010`)* | `/api/v1/lab/trigger` ucunun canlı Python SDK olaylarını gönderdiği taban adres (boşsa loopback istek adresinden veya `http://<host>:<port>` değerinden çözümlenir) |
 | `TRACE_BEACON_RATE_LIMIT_WINDOW_SECONDS` | `60` | Hız sınırlayıcı kayan pencere süresi (saniye) |
 | `TRACE_BEACON_RATE_LIMIT_PROJECT` | `60` | Pencere başına proje olay üst sınırı |
 | `TRACE_BEACON_RATE_LIMIT_IP` | `120` | Pencere başına istemci IP istek üst sınırı |

@@ -5,10 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from fastapi.testclient import TestClient
-
 from app.rate_limiter import SlidingWindowRateLimiter
 from conftest import make_event_payload
+from fastapi.testclient import TestClient
 
 
 def test_missing_blank_or_invalid_api_key_returns_401(client: TestClient) -> None:

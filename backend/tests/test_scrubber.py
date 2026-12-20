@@ -8,9 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
-
 from app.scrubber import MASK, MAX_DEPTH, is_sensitive_key, scrub_text, scrub_value
+from fastapi.testclient import TestClient
 
 
 @pytest.mark.parametrize(

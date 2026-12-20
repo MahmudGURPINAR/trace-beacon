@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
@@ -61,7 +61,7 @@ def _authenticate_and_rate_limit(
 def post_ingest(
     payload: IngestEventRequest,
     request: Request,
-    project: dict[str, Any] = Depends(_authenticate_and_rate_limit),
+    project: Annotated[dict[str, Any], Depends(_authenticate_and_rate_limit)],
 ) -> IngestEventResponse:
     """Ingest a runtime error event for the authenticated project."""
     return ingest_event(

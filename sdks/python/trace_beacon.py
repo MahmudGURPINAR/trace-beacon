@@ -3,19 +3,20 @@
 from __future__ import annotations
 
 import atexit
-from collections import deque
-from datetime import datetime, timezone
 import json
 import queue
 import sys
 import threading
 import time
 import traceback
-from types import TracebackType
-from typing import Any, Callable
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import deque
+from collections.abc import Callable
+from datetime import datetime, timezone
+from types import TracebackType
+from typing import Any
 
 SDK_NAME = "trace-beacon-python"
 SDK_VERSION = "0.1.0"
@@ -26,7 +27,7 @@ ExcepthookFn = Callable[[type[BaseException], BaseException, TracebackType | Non
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")  # noqa: UP017
 
 
 def _normalize_ingest_url(endpoint: str) -> str | None:
@@ -151,7 +152,7 @@ class TraceBeaconClient:
                 if not issubclass(exc_type, KeyboardInterrupt):
                     self.capture_exception(exc_value)
                     self.flush(timeout=min(self.timeout, 1.0))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 self._record_failure()
             prev(exc_type, exc_value, exc_tb)
 
@@ -223,7 +224,7 @@ class TraceBeaconClient:
                 "timestamp": _utc_now_iso(),
             }
             return self._enqueue(payload)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
     def capture_message(
@@ -250,7 +251,7 @@ class TraceBeaconClient:
                 "timestamp": _utc_now_iso(),
             }
             return self._enqueue(payload)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
     def _deliver(self, payload: dict[str, Any]) -> tuple[bool, dict[str, Any] | None]:
@@ -277,13 +278,13 @@ class TraceBeaconClient:
                             decoded = json.loads(raw.decode("utf-8"))
                             if isinstance(decoded, dict):
                                 parsed = decoded
-                        except Exception:
+                        except Exception:  # noqa: BLE001
                             parsed = None
                     return True, parsed
                 return False, None
         except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError):
             return False, None
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False, None
 
     def _run_worker(self) -> None:
@@ -295,7 +296,7 @@ class TraceBeaconClient:
             parsed: dict[str, Any] | None = None
             try:
                 ok, parsed = self._deliver(item)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 ok = False
             finally:
                 with self._cond:
@@ -345,7 +346,7 @@ class TraceBeaconClient:
                     except queue.Full:
                         pass
                 self._worker.join(timeout=min(1.0, max(0.05, float(timeout))))
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
 
 
@@ -360,7 +361,7 @@ def _atexit_flush() -> None:
     if client is not None:
         try:
             client.flush(timeout=1.0)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
 
 

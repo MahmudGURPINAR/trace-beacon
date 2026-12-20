@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, HTTPException, Query, Request, status
 
 from ..models import (
@@ -26,7 +28,7 @@ router = APIRouter(prefix="/api/v1", tags=["issues"])
 def get_issues(
     request: Request,
     project_id: str | None = Query(default=None),
-    issue_status: IssueStatus | None = Query(default=None, alias="status"),
+    issue_status: Annotated[IssueStatus | None, Query(alias="status")] = None,
     q: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),

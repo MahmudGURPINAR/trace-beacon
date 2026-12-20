@@ -164,6 +164,7 @@ All runtime settings can be customized via environment variables:
 | `TRACE_BEACON_HOST` | `127.0.0.1` | Backend bind address |
 | `TRACE_BEACON_PORT` | `8010` | Backend HTTP port |
 | `TRACE_BEACON_CORS_ORIGINS` | `http://localhost:5174,http://127.0.0.1:5174` | Additional comma-separated allowed CORS origins |
+| `TRACE_BEACON_LAB_INGEST_BASE_URL` | *(auto-resolved; Docker: `http://127.0.0.1:8010`)* | Base URL used by `/api/v1/lab/trigger` to send live Python SDK events (defaults to the loopback request URL or `http://<host>:<port>`) |
 | `TRACE_BEACON_RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate limiter sliding window duration (seconds) |
 | `TRACE_BEACON_RATE_LIMIT_PROJECT` | `60` | Max ingested events per project per window |
 | `TRACE_BEACON_RATE_LIMIT_IP` | `120` | Max ingested requests per client IP per window |

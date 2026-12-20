@@ -1,4 +1,4 @@
-"""Live integration tests: Python SDK, JS SDK (Node 24), fail-safe, and Test Lab."""
+"""Live integration tests: Python SDK, JS SDK (Node.js 20+), fail-safe, and Test Lab."""
 
 from __future__ import annotations
 
@@ -14,13 +14,13 @@ import sys
 import time
 import tomllib
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-
 from conftest import _assert_sqlite_files_unlocked_and_removed
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -120,13 +120,11 @@ def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LiveServer
                 log_file.seek(0)
                 output = log_file.read()
                 pytest.fail(f"uvicorn exited early (code={proc.returncode})\noutput:\n{output}")
-            try:
+            with suppress(httpx.HTTPError, ValueError):
                 resp = httpx.get(f"{LIVE_BASE_URL}/health", timeout=0.5)
                 if resp.status_code == 200 and resp.json() == {"status": "ok"}:
                     ready = True
                     break
-            except Exception:
-                pass
             time.sleep(0.1)
 
         assert ready, "Live uvicorn server on 127.0.0.1:8010 failed to become healthy within 15s"

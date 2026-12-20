@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import urllib.parse
 from pathlib import Path
 from typing import Any
-import urllib.parse
 
 from fastapi import APIRouter, HTTPException, Request, status
 
