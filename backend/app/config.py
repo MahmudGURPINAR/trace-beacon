@@ -32,6 +32,14 @@ def _env_str(name: str, default: str) -> str:
     return raw.strip()
 
 
+def _env_csv(name: str, defaults: list[str]) -> tuple[str, ...]:
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return tuple(defaults)
+    extra = [item.strip() for item in raw.split(",") if item.strip()]
+    return tuple(dict.fromkeys([*defaults, *extra]))
+
+
 @dataclass(frozen=True)
 class Settings:
     """Immutable runtime configuration for a trace-beacon app instance."""
@@ -47,6 +55,7 @@ class Settings:
     spike_cooldown_minutes: int = 5
     sse_heartbeat_seconds: float = 15.0
     lab_ingest_base_url: str | None = None
+    cors_allow_origins: tuple[str, ...] = tuple(CORS_ALLOW_ORIGINS)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -65,6 +74,7 @@ class Settings:
             spike_threshold=_env_int("TRACE_BEACON_SPIKE_THRESHOLD", 10),
             spike_cooldown_minutes=_env_int("TRACE_BEACON_SPIKE_COOLDOWN_MINUTES", 5),
             lab_ingest_base_url=lab_ingest_base_url,
+            cors_allow_origins=_env_csv("TRACE_BEACON_CORS_ORIGINS", CORS_ALLOW_ORIGINS),
         )
 
 

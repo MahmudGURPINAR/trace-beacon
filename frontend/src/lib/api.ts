@@ -13,11 +13,17 @@ import type {
   SpikeAlertItem,
 } from "../types/api";
 
-const rawBase =
-  typeof import.meta.env.VITE_API_BASE_URL === "string" &&
-  import.meta.env.VITE_API_BASE_URL.trim()
+const envBase =
+  typeof import.meta.env.VITE_API_BASE_URL === "string"
     ? import.meta.env.VITE_API_BASE_URL.trim()
-    : "http://127.0.0.1:8010";
+    : "";
+
+const rawBase =
+  envBase === "/"
+    ? typeof window !== "undefined"
+      ? window.location.origin
+      : "http://127.0.0.1:8010"
+    : envBase || "http://127.0.0.1:8010";
 
 export const API_BASE_URL = rawBase.replace(/\/+$/, "");
 

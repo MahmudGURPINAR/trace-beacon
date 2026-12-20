@@ -1,0 +1,52 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend
+    ports:
+      - "8010:8010"
+    environment:
+      TRACE_BEACON_HOST: "0.0.0.0"
+      TRACE_BEACON_PORT: "8010"
+      TRACE_BEACON_DB_PATH: "/app/data/trace_beacon.db"
+      TRACE_BEACON_LAB_INGEST_BASE_URL: "http://127.0.0.1:8010"
+      TRACE_BEACON_CORS_ORIGINS: "${TRACE_BEACON_CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174}"
+    volumes:
+      - trace_beacon_data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=2)",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend
+      args:
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL:-/}"
+    ports:
+      - "5174:5174"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5174/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  trace_beacon_data:
