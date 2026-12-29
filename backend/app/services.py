@@ -443,6 +443,11 @@ def clear_project_events(
     )
 
 
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcards (\\, %, _) using backslash as the escape character."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def list_issues(
     db_path: Path | str,
     project_id: str | None = None,
@@ -454,7 +459,7 @@ def list_issues(
     """List issues filtered by project, status, and search query, ordered by last_seen DESC."""
     clean_project = project_id or None
     clean_status = status or None
-    clean_pattern = f"%{q.strip().lower()}%" if q and q.strip() else None
+    clean_pattern = f"%{_escape_like(q.strip().lower())}%" if q and q.strip() else None
 
     filter_params = (
         clean_project,
@@ -469,16 +474,16 @@ def list_issues(
 
     with get_connection(db_path) as conn:
         total_row = conn.execute(
-            """
+            r"""
             SELECT COUNT(*) AS cnt
             FROM issues
             WHERE (? IS NULL OR project_id = ?)
               AND (? IS NULL OR status = ?)
               AND (
                   ? IS NULL
-                  OR LOWER(title) LIKE ?
-                  OR LOWER(error_type) LIKE ?
-                  OR LOWER(culprit) LIKE ?
+                  OR LOWER(title) LIKE ? ESCAPE '\'
+                  OR LOWER(error_type) LIKE ? ESCAPE '\'
+                  OR LOWER(culprit) LIKE ? ESCAPE '\'
               )
             """,
             filter_params,
@@ -486,16 +491,16 @@ def list_issues(
         total = int(total_row["cnt"]) if total_row is not None else 0
 
         rows = conn.execute(
-            """
+            r"""
             SELECT *
             FROM issues
             WHERE (? IS NULL OR project_id = ?)
               AND (? IS NULL OR status = ?)
               AND (
                   ? IS NULL
-                  OR LOWER(title) LIKE ?
-                  OR LOWER(error_type) LIKE ?
-                  OR LOWER(culprit) LIKE ?
+                  OR LOWER(title) LIKE ? ESCAPE '\'
+                  OR LOWER(error_type) LIKE ? ESCAPE '\'
+                  OR LOWER(culprit) LIKE ? ESCAPE '\'
               )
             ORDER BY last_seen DESC
             LIMIT ? OFFSET ?

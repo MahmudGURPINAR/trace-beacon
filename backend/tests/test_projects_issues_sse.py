@@ -208,6 +208,63 @@ def test_issues_list_filter_search_pagination_detail_and_status_update(
     )
 
 
+def test_issues_search_escapes_sql_like_wildcards(
+    client: TestClient,
+    demo_project: dict[str, Any],
+) -> None:
+    """Search query q matches %, _, and \\ literally rather than as SQL LIKE wildcards."""
+    headers = {"X-API-Key": demo_project["api_key"]}
+
+    def _ingest(error_type: str, message: str, culprit_fn: str) -> str:
+        res = client.post(
+            "/api/v1/ingest",
+            json=make_event_payload(
+                error_type=error_type,
+                message=message,
+                stack_trace=f'File "search.py", line 10, in {culprit_fn}',
+            ),
+            headers=headers,
+        )
+        assert res.status_code == 201
+        return str(res.json()["issue_id"])
+
+    id_percent = _ingest("ValueError", "discount reached 100% cap", "fnPercent")
+    _ingest("ValueError", "discount reached 1000 units", "fnThousand")
+    id_underscore = _ingest("KeyError", "missing user_id field", "fnUnderscore")
+    _ingest("KeyError", "missing userXid field", "fnUserX")
+    id_backslash = _ingest("OSError", r"cannot open C:\temp\report.csv", "fnBackslash")
+    _ingest("RuntimeError", "plain error without special chars", "fnPlain")
+
+    # Literal '%' must not match all rows
+    res_pct = client.get("/api/v1/issues", params={"q": "%"}).json()
+    assert res_pct["total"] == 1
+    assert [item["id"] for item in res_pct["items"]] == [id_percent]
+
+    # Literal '100%' matches only '100% cap', not '1000 units'
+    res_100pct = client.get("/api/v1/issues", params={"q": "100%"}).json()
+    assert res_100pct["total"] == 1
+    assert [item["id"] for item in res_100pct["items"]] == [id_percent]
+
+    # Literal '_' matches only rows containing an actual underscore
+    res_under = client.get("/api/v1/issues", params={"q": "_"}).json()
+    assert res_under["total"] == 1
+    assert [item["id"] for item in res_under["items"]] == [id_underscore]
+
+    # Literal 'user_id' must not match 'userXid'
+    res_uid = client.get("/api/v1/issues", params={"q": "user_id"}).json()
+    assert res_uid["total"] == 1
+    assert [item["id"] for item in res_uid["items"]] == [id_underscore]
+
+    # Literal backslash matches only the Windows path issue
+    res_bs = client.get("/api/v1/issues", params={"q": "\\"}).json()
+    assert res_bs["total"] == 1
+    assert [item["id"] for item in res_bs["items"]] == [id_backslash]
+
+    res_path = client.get("/api/v1/issues", params={"q": r"C:\temp\report"}).json()
+    assert res_path["total"] == 1
+    assert [item["id"] for item in res_path["items"]] == [id_backslash]
+
+
 def test_hourly_stats_empty_zero_filled_and_real_ingest_counts(
     client: TestClient,
     db_path: Path,

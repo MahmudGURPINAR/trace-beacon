@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from .database import format_utc_iso, parse_utc_iso
+
+MAX_FREEFORM_JSON_BYTES = 65_536
 
 IssueStatus = Literal["open", "reopened", "resolved", "ignored"]
 EventLevel = Literal["debug", "info", "warning", "error", "fatal"]
@@ -58,6 +68,22 @@ class IngestEventRequest(BaseModel):
         except ValueError as exc:
             raise ValueError("timestamp must be a valid ISO-8601 datetime") from exc
         return format_utc_iso(dt)
+
+    @model_validator(mode="after")
+    def _validate_freeform_json_size(self) -> IngestEventRequest:
+        total_bytes = 0
+        for field_val in (self.request_context, self.extra):
+            if field_val is not None:
+                try:
+                    encoded = json.dumps(field_val, ensure_ascii=False).encode("utf-8")
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("request_context and extra must be JSON-serializable") from exc
+                total_bytes += len(encoded)
+        if total_bytes > MAX_FREEFORM_JSON_BYTES:
+            raise ValueError(
+                f"Combined request_context and extra JSON size exceeds {MAX_FREEFORM_JSON_BYTES} bytes"
+            )
+        return self
 
 
 class IngestEventResponse(BaseModel):

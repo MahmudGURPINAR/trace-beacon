@@ -44,6 +44,20 @@ from fastapi.testclient import TestClient
         "card-number",
         "cvv",
         "card_cvv",
+        "cookie",
+        "Cookie",
+        "set_cookie",
+        "Set-Cookie",
+        "session",
+        "user_session",
+        "session_id",
+        "X-Session-Id",
+        "jwt",
+        "JWT",
+        "x-jwt-token",
+        "private_key",
+        "private-key",
+        "RSA_PRIVATE_KEY",
     ],
 )
 def test_all_mandatory_sensitive_keys_are_masked(key: str) -> None:
@@ -79,7 +93,7 @@ def test_nested_dicts_lists_and_tuples_are_scrubbed() -> None:
                 "X-Custom": "contact owner@example.org",
             },
             "items": [
-                {"password": "p1", "note": "card 4532-1234-5678-9010"},
+                {"password": "p1", "note": "card 4532-1234-5678-9014"},
                 ("plain", "token=tok_inline_999&ok=1"),
                 {"nested": [{"cvv": 321, "safe": 100}]},
             ],
@@ -123,14 +137,18 @@ def test_depth_limit_prevents_recursion_and_masks_beyond_max_depth() -> None:
 
 
 def test_text_regex_masking_email_cards_bearer_and_inline_kv() -> None:
-    """Email, credit card (Visa/MC/Amex), Bearer tokens, and inline kv pairs are masked in text."""
+    """Email, Luhn-valid cards (13-16 digits/Amex), Bearer tokens, and inline kv pairs are masked."""
     assert scrub_text("Contact jane.doe+billing@corp.example.com now") == f"Contact {MASK} now"
-    assert scrub_text("Card: 4532-1234-5678-9010 charged") == f"Card: {MASK} charged"
-    assert scrub_text("Card: 4532 1234 5678 9010 charged") == f"Card: {MASK} charged"
-    assert scrub_text("Card: 4532123456789010 charged") == f"Card: {MASK} charged"
-    assert scrub_text("Card13: 4111111111111 charged") == f"Card13: {MASK} charged"
+    assert scrub_text("Card: 4532-1234-5678-9014 charged") == f"Card: {MASK} charged"
+    assert scrub_text("Card: 4532 1234 5678 9014 charged") == f"Card: {MASK} charged"
+    assert scrub_text("Card: 4532123456789014 charged") == f"Card: {MASK} charged"
+    assert scrub_text("Card: 4111-1111-1111-1111 charged") == f"Card: {MASK} charged"
+    assert scrub_text("Mastercard: 5105-1051-0510-5100 charged") == f"Mastercard: {MASK} charged"
+    assert scrub_text("Card13: 4222222222222 charged") == f"Card13: {MASK} charged"
+    assert scrub_text("Card14: 30569309025904 charged") == f"Card14: {MASK} charged"
     assert scrub_text("Amex: 3782-822463-10005 charged") == f"Amex: {MASK} charged"
     assert scrub_text("Amex: 3782 822463 10005 charged") == f"Amex: {MASK} charged"
+    assert scrub_text("AmexPlain: 378282246310005 charged") == f"AmexPlain: {MASK} charged"
     assert (
         scrub_text("Header Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc-123_+/= end")
         == f"Header Authorization: Bearer {MASK} end"
@@ -143,6 +161,21 @@ def test_text_regex_masking_email_cards_bearer_and_inline_kv() -> None:
         scrub_text("cfg passwd: p2, pwd=p3, access_token=at1, refresh_token=rt1, secret='s1', cvv:999")
         == f"cfg passwd:{MASK}, pwd={MASK}, access_token={MASK}, refresh_token={MASK}, secret={MASK}, cvv:{MASK}"
     )
+
+
+def test_luhn_invalid_numbers_and_unix_ms_timestamps_are_not_masked() -> None:
+    """13-digit Unix ms timestamps and non-Luhn order/reference numbers remain untouched."""
+    samples = [
+        "event_ts=1735412345678",
+        "order_ref 4532-1234-5678-9010 failed",
+        "tracking 1234-5678-9012-3456 pending",
+        "ref13 4111111111111 ok",
+        "amex_bad 3782-822463-10001 ok",
+        "batch 9000123456789012 finished",
+        "unicode_digits \u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0663 ok",
+    ]
+    for sample in samples:
+        assert scrub_text(sample) == sample
 
 
 def test_iso_dates_and_uuids_are_not_false_positives() -> None:
@@ -178,18 +211,23 @@ def test_raw_sensitive_data_is_never_written_to_sqlite(
         "RawBearerJwt_9988",
         "tb_live_leaked_key_9989",
         "RawApiKey2_9990",
-        "4532-1234-5678-9010",
+        "4532-1234-5678-9014",
         "3782-822463-10005",
         "947",
         "victim.user@private-bank.example",
         "InlinePass_9991",
         "StackBearer_9992",
+        "RawCookie_9993",
+        "RawSetCookie_9994",
+        "RawSession_9995",
+        "RawJwt_9996",
+        "RawPrivateKey_9997",
     ]
 
     payload = {
         "error_type": "PaymentError",
         "message": (
-            "Charge failed for victim.user@private-bank.example with card 4532-1234-5678-9010 "
+            "Charge failed for victim.user@private-bank.example with card 4532-1234-5678-9014 "
             "and password=InlinePass_9991 on 2026-12-19T09:16:37Z req 550e8400-e29b-41d4-a716-446655440000"
         ),
         "stack_trace": (
@@ -204,6 +242,9 @@ def test_raw_sensitive_data_is_never_written_to_sqlite(
             "headers": {
                 "Authorization": "Bearer RawBearerJwt_9988",
                 "X-API-Key": "tb_live_leaked_key_9989",
+                "Cookie": "sid=RawCookie_9993",
+                "Set-Cookie": "sid=RawSetCookie_9994; HttpOnly",
+                "X-Session-Id": "RawSession_9995",
                 "X-Request-Id": "550e8400-e29b-41d4-a716-446655440000",
             },
         },
@@ -217,9 +258,11 @@ def test_raw_sensitive_data_is_never_written_to_sqlite(
             "secret": "RawSecret_9987",
             "api_key": "tb_live_leaked_key_9989",
             "apikey": "RawApiKey2_9990",
-            "credit_card": "4532-1234-5678-9010",
+            "credit_card": "4532-1234-5678-9014",
             "card_number": "3782-822463-10005",
             "cvv": "947",
+            "jwt": "RawJwt_9996",
+            "private-key": "RawPrivateKey_9997",
             "safe_timestamp": "2026-12-19T09:16:37Z",
             "safe_uuid": "550e8400-e29b-41d4-a716-446655440000",
         },
