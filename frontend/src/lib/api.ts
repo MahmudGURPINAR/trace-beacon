@@ -5,9 +5,11 @@ import type {
   IssueListResponse,
   IssueStatus,
   IssueSummary,
+  LabDemoSessionResponse,
   LabScenario,
   LabTriggerResponse,
   ProjectClearResponse,
+  ProjectCreateResponse,
   ProjectDeleteResponse,
   ProjectSummary,
   SpikeAlertItem,
@@ -16,6 +18,11 @@ import type {
 const envBase =
   typeof import.meta.env.VITE_API_BASE_URL === "string"
     ? import.meta.env.VITE_API_BASE_URL.trim()
+    : "";
+
+const adminToken =
+  typeof import.meta.env.VITE_ADMIN_TOKEN === "string"
+    ? import.meta.env.VITE_ADMIN_TOKEN.trim()
     : "";
 
 const rawBase =
@@ -42,6 +49,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(adminToken ? { "X-Admin-Token": adminToken } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -70,8 +78,8 @@ export function fetchProjects(): Promise<ProjectSummary[]> {
   return requestJson<ProjectSummary[]>("/api/v1/projects");
 }
 
-export function createProject(name: string): Promise<ProjectSummary> {
-  return requestJson<ProjectSummary>("/api/v1/projects", {
+export function createProject(name: string): Promise<ProjectCreateResponse> {
+  return requestJson<ProjectCreateResponse>("/api/v1/projects", {
     method: "POST",
     body: JSON.stringify({ name }),
   });
@@ -168,5 +176,11 @@ export function triggerLabScenario(
   return requestJson<LabTriggerResponse>("/api/v1/lab/trigger", {
     method: "POST",
     body: JSON.stringify({ project_id: projectId, scenario }),
+  });
+}
+
+export function createLabDemoSession(): Promise<LabDemoSessionResponse> {
+  return requestJson<LabDemoSessionResponse>("/api/v1/lab/demo-session", {
+    method: "POST",
   });
 }

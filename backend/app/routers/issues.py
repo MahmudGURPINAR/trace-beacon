@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
+from ..auth import require_admin_token
 from ..models import (
     HourlyStatsResponse,
     IssueDetailResponse,
@@ -56,7 +57,11 @@ def get_issue(issue_id: str, request: Request) -> IssueDetailResponse:
     return detail
 
 
-@router.patch("/issues/{issue_id}/status", response_model=IssueSummary)
+@router.patch(
+    "/issues/{issue_id}/status",
+    response_model=IssueSummary,
+    dependencies=[Depends(require_admin_token)],
+)
 def patch_issue_status(
     issue_id: str,
     body: IssueStatusUpdateRequest,

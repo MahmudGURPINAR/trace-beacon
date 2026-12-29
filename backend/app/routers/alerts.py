@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
+from ..auth import require_admin_token
 from ..models import AlertListResponse, SpikeAlertItem
 from ..services import acknowledge_alert, list_alerts
 
@@ -24,10 +25,18 @@ def get_alerts(
     )
 
 
-@router.patch("/{alert_id}/acknowledge", response_model=SpikeAlertItem)
+@router.patch(
+    "/{alert_id}/acknowledge",
+    response_model=SpikeAlertItem,
+    dependencies=[Depends(require_admin_token)],
+)
 def patch_acknowledge_alert(alert_id: str, request: Request) -> SpikeAlertItem:
-    """Acknowledge a spike alert."""
-    alert = acknowledge_alert(request.app.state.settings.db_path, alert_id)
+    """Acknowledge a spike alert and publish an alert_acknowledged SSE event."""
+    alert = acknowledge_alert(
+        request.app.state.settings.db_path,
+        request.app.state.broker,
+        alert_id,
+    )
     if alert is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Eraser, Plus, Trash2 } from "lucide-react";
-import type { ProjectSummary } from "../types/api";
+import { Check, Copy, Eraser, Plus, Trash2, X } from "lucide-react";
+import type { ProjectCreateResponse, ProjectSummary } from "../types/api";
 import {
   API_BASE_URL,
   ApiError,
@@ -12,7 +12,16 @@ import { copyToClipboard, formatDateTime } from "../lib/format";
 
 interface ProjectsSdkViewProps {
   projects: ProjectSummary[];
+  sessionApiKeys: Record<string, string>;
+  onProjectCreated: (project: ProjectCreateResponse) => void;
+  onProjectDeleted: (projectId: string) => void;
   onProjectsChanged: () => Promise<void>;
+}
+
+interface CreatedKeyInfo {
+  id: string;
+  name: string;
+  api_key: string;
 }
 
 type ConfirmAction =
@@ -22,12 +31,18 @@ type ConfirmAction =
 
 export function ProjectsSdkView({
   projects,
+  sessionApiKeys,
+  onProjectCreated,
+  onProjectDeleted,
   onProjectsChanged,
 }: ProjectsSdkViewProps) {
   const [newProjectName, setNewProjectName] = useState("");
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [createdKeyInfo, setCreatedKeyInfo] = useState<CreatedKeyInfo | null>(
+    null
+  );
 
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
@@ -62,6 +77,12 @@ export function ProjectsSdkView({
       const created = await createProject(trimmed);
       setNewProjectName("");
       setSelectedProjectId(created.id);
+      setCreatedKeyInfo({
+        id: created.id,
+        name: created.name,
+        api_key: created.api_key,
+      });
+      onProjectCreated(created);
       setFeedback(`"${created.name}" projesi oluşturuldu.`);
       await onProjectsChanged();
     } catch (err: unknown) {
@@ -103,6 +124,10 @@ export function ProjectsSdkView({
     setFeedback(null);
     try {
       await deleteProject(project.id);
+      setCreatedKeyInfo((current) =>
+        current?.id === project.id ? null : current
+      );
+      onProjectDeleted(project.id);
       setFeedback(`"${project.name}" projesi kalıcı olarak silindi.`);
       setConfirmAction(null);
       await onProjectsChanged();
@@ -124,12 +149,17 @@ export function ProjectsSdkView({
     }, 1500);
   }
 
+  const selectedSessionKey = selectedProject
+    ? sessionApiKeys[selectedProject.id] ?? null
+    : null;
+  const snippetApiKey = selectedSessionKey ?? "<PROJE_API_KEY>";
+
   const pythonSnippet = selectedProject
-    ? `import trace_beacon\ntrace_beacon.init(\n    "${API_BASE_URL}",\n    "${selectedProject.api_key}",\n)`
+    ? `import trace_beacon\ntrace_beacon.init(\n    "${API_BASE_URL}",\n    "${snippetApiKey}",\n)`
     : "";
 
   const jsSnippet = selectedProject
-    ? `import traceBeacon from "./sdks/js/trace-beacon.js";\ntraceBeacon.init(\n  "${API_BASE_URL}",\n  "${selectedProject.api_key}",\n);`
+    ? `import traceBeacon from "./sdks/js/trace-beacon.js";\ntraceBeacon.init(\n  "${API_BASE_URL}",\n  "${snippetApiKey}",\n);`
     : "";
 
   return (
@@ -152,6 +182,72 @@ export function ProjectsSdkView({
           role="alert"
         >
           {formError}
+        </div>
+      )}
+
+      {createdKeyInfo && (
+        <div
+          className="rounded-[8px] border p-4 space-y-2.5"
+          style={{
+            backgroundColor: "var(--sem-warning-soft)",
+            borderColor: "var(--sem-warning-border)",
+            color: "var(--text-ink)",
+          }}
+          role="status"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div
+                className="text-[13px] font-medium"
+                style={{ color: "var(--sem-warning)" }}
+              >
+                Tek seferlik API Key — {createdKeyInfo.name}
+              </div>
+              <p className="mt-0.5 text-[12px]" style={{ color: "var(--text-body)" }}>
+                Tam API Key güvenlik nedeniyle yalnızca bir kez gösterilir. Şimdi kopyalayıp güvenli bir yere kaydedin.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreatedKeyInfo(null)}
+              className="tb-btn h-7 px-2 text-[12px]"
+              aria-label="Tek seferlik API Key uyarısını kapat"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              Kapat
+            </button>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border px-3 py-2"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-canvas)",
+            }}
+          >
+            <code className="font-mono text-[12px] break-all">
+              {createdKeyInfo.api_key}
+            </code>
+            <button
+              type="button"
+              onClick={() =>
+                void handleCopy("created-api-key", createdKeyInfo.api_key)
+              }
+              className="tb-btn h-7 px-2.5 text-[12px] shrink-0"
+            >
+              {copiedKey === "created-api-key" ? (
+                <>
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  Kopyalandı
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  API Key Kopyala
+                </>
+              )}
+            </button>
+          </div>
         </div>
       )}
 
@@ -288,29 +384,8 @@ export function ProjectsSdkView({
                         >
                           <span className="caption-mono shrink-0">API Key</span>
                           <code className="font-mono text-[12px] min-w-0 truncate max-w-[200px] sm:max-w-[280px]">
-                            {project.api_key}
+                            {project.api_key_prefix}
                           </code>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopy(`key-${project.id}`, project.api_key)
-                            }
-                            className="inline-flex items-center gap-1 caption-mono cursor-pointer hover:underline shrink-0"
-                            style={{ color: "var(--text-ink)" }}
-                            aria-label={`${project.name} API Key kopyala`}
-                          >
-                            {copiedKey === `key-${project.id}` ? (
-                              <>
-                                <Check className="h-3 w-3" aria-hidden="true" />
-                                Kopyalandı
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" aria-hidden="true" />
-                                Kopyala
-                              </>
-                            )}
-                          </button>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -433,6 +508,15 @@ export function ProjectsSdkView({
                   <pre className="tb-inset m-0 whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-[19px]">
                     <code>{pythonSnippet}</code>
                   </pre>
+                  {!selectedSessionKey && (
+                    <p className="caption-mono break-words">
+                      Tam API Key yalnızca proje oluşturulurken bir kez gösterilir;{" "}
+                      <code style={{ color: "var(--text-body)" }}>
+                        {"<PROJE_API_KEY>"}
+                      </code>{" "}
+                      yerine anahtarınızı yazın.
+                    </p>
+                  )}
                   <p className="caption-mono break-words">
                     Sıfır dış bağımlılık ·{" "}
                     <code style={{ color: "var(--text-body)" }}>
@@ -490,6 +574,15 @@ export function ProjectsSdkView({
                   <pre className="tb-inset m-0 whitespace-pre-wrap break-words p-3 font-mono text-[12px] leading-[19px]">
                     <code>{jsSnippet}</code>
                   </pre>
+                  {!selectedSessionKey && (
+                    <p className="caption-mono break-words">
+                      Tam API Key yalnızca proje oluşturulurken bir kez gösterilir;{" "}
+                      <code style={{ color: "var(--text-body)" }}>
+                        {"<PROJE_API_KEY>"}
+                      </code>{" "}
+                      yerine anahtarınızı yazın.
+                    </p>
+                  )}
                   <p className="caption-mono break-words">
                     Sıfır dış bağımlılık · ESM (
                     <code style={{ color: "var(--text-body)" }}>

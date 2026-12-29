@@ -15,7 +15,7 @@ CORS_ALLOW_ORIGINS: list[str] = [
 ]
 CORS_ALLOW_ORIGIN_REGEX = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
 CORS_ALLOW_METHODS: list[str] = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
-CORS_ALLOW_HEADERS: list[str] = ["Content-Type", "X-API-Key"]
+CORS_ALLOW_HEADERS: list[str] = ["Content-Type", "X-API-Key", "X-Admin-Token"]
 
 
 def _env_int(name: str, default: int) -> int:
@@ -55,6 +55,7 @@ class Settings:
     spike_cooldown_minutes: int = 5
     sse_heartbeat_seconds: float = 15.0
     lab_ingest_base_url: str | None = None
+    admin_token: str | None = None
     cors_allow_origins: tuple[str, ...] = tuple(CORS_ALLOW_ORIGINS)
 
     @classmethod
@@ -63,6 +64,8 @@ class Settings:
         db_path = Path(db_raw.strip()) if db_raw and db_raw.strip() else DEFAULT_DB_PATH
         lab_url_raw = os.getenv("TRACE_BEACON_LAB_INGEST_BASE_URL")
         lab_ingest_base_url = lab_url_raw.strip() if lab_url_raw and lab_url_raw.strip() else None
+        admin_raw = os.getenv("TRACE_BEACON_ADMIN_TOKEN")
+        admin_token = admin_raw.strip() if admin_raw and admin_raw.strip() else None
         return cls(
             db_path=db_path,
             host=_env_str("TRACE_BEACON_HOST", "127.0.0.1"),
@@ -74,6 +77,7 @@ class Settings:
             spike_threshold=_env_int("TRACE_BEACON_SPIKE_THRESHOLD", 10),
             spike_cooldown_minutes=_env_int("TRACE_BEACON_SPIKE_COOLDOWN_MINUTES", 5),
             lab_ingest_base_url=lab_ingest_base_url,
+            admin_token=admin_token,
             cors_allow_origins=_env_csv("TRACE_BEACON_CORS_ORIGINS", CORS_ALLOW_ORIGINS),
         )
 

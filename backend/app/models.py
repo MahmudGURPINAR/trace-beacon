@@ -113,10 +113,14 @@ class ProjectCreateRequest(BaseModel):
 class ProjectSummary(BaseModel):
     id: str
     name: str
-    api_key: str
+    api_key_prefix: str
     created_at: str
     open_issues_count: int
     total_events_count: int
+
+
+class ProjectCreateResponse(ProjectSummary):
+    api_key: str
 
 
 class ProjectDeleteResponse(BaseModel):
@@ -232,3 +236,10 @@ class LabTriggerResponse(BaseModel):
     reopened: bool = False
     spike_triggered: bool = False
     detail: str
+
+
+class LabDemoSessionResponse(BaseModel):
+    project_id: str
+    project_name: str
+    ingest_key: str
+    expires_in_seconds: int

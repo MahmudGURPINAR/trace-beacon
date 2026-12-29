@@ -3,13 +3,26 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
+from app.auth import EphemeralLabTokenStore
+from app.config import Settings
+from app.database import (
+    API_KEY_PREFIX_LENGTH,
+    DEFAULT_PROJECT_NAME,
+    hash_api_key,
+    init_db,
+    utc_now_iso,
+)
+from app.main import create_app
 from app.models import MAX_FREEFORM_JSON_BYTES
 from app.rate_limiter import SlidingWindowRateLimiter
-from conftest import make_event_payload
+from conftest import _assert_sqlite_files_unlocked_and_removed, make_event_payload
 from fastapi.testclient import TestClient
 
 
@@ -87,20 +100,23 @@ def test_project_rate_limit_returns_429_with_retry_after_ge_1(
     with app_factory(rate_limit_window_seconds=60, rate_limit_project=3, rate_limit_ip=50) as bundle:
         client = bundle.client
         project_1 = client.get("/api/v1/projects").json()[0]
+        assert "api_key" not in project_1
+        assert bundle.demo_api_key is not None
+        project_1_key = bundle.demo_api_key
         project_2 = client.post("/api/v1/projects", json={"name": "Second Project"}).json()
 
         for _ in range(3):
             ok = client.post(
                 "/api/v1/ingest",
                 json=make_event_payload(),
-                headers={"X-API-Key": project_1["api_key"]},
+                headers={"X-API-Key": project_1_key},
             )
             assert ok.status_code == 201
 
         blocked = client.post(
             "/api/v1/ingest",
             json=make_event_payload(),
-            headers={"X-API-Key": project_1["api_key"]},
+            headers={"X-API-Key": project_1_key},
         )
         assert blocked.status_code == 429
         assert "Retry-After" in blocked.headers
@@ -119,7 +135,7 @@ def test_project_rate_limit_returns_429_with_retry_after_ge_1(
         after_reset = client.post(
             "/api/v1/ingest",
             json=make_event_payload(),
-            headers={"X-API-Key": project_1["api_key"]},
+            headers={"X-API-Key": project_1_key},
         )
         assert after_reset.status_code == 201
 
@@ -131,13 +147,16 @@ def test_ip_rate_limit_returns_429_with_retry_after_ge_1(
     with app_factory(rate_limit_window_seconds=60, rate_limit_project=50, rate_limit_ip=3) as bundle:
         client = bundle.client
         project_1 = client.get("/api/v1/projects").json()[0]
+        assert "api_key" not in project_1
+        assert bundle.demo_api_key is not None
+        project_1_key = bundle.demo_api_key
         project_2 = client.post("/api/v1/projects", json={"name": "Another Project"}).json()
 
         assert (
             client.post(
                 "/api/v1/ingest",
                 json=make_event_payload(),
-                headers={"X-API-Key": project_1["api_key"]},
+                headers={"X-API-Key": project_1_key},
             ).status_code
             == 201
         )
@@ -145,7 +164,7 @@ def test_ip_rate_limit_returns_429_with_retry_after_ge_1(
             client.post(
                 "/api/v1/ingest",
                 json=make_event_payload(),
-                headers={"X-API-Key": project_1["api_key"]},
+                headers={"X-API-Key": project_1_key},
             ).status_code
             == 201
         )
@@ -368,7 +387,7 @@ def test_cors_allows_loopback_rejects_external_origins_and_disables_credentials(
             headers={
                 "Origin": allowed_origin,
                 "Access-Control-Request-Method": "POST",
-                "Access-Control-Request-Headers": "Content-Type, X-API-Key",
+                "Access-Control-Request-Headers": "Content-Type, X-API-Key, X-Admin-Token",
             },
         )
         assert preflight.status_code == 200
@@ -465,3 +484,382 @@ def test_sql_injection_payloads_in_search_and_filters_are_neutralized(
     intact = client.get("/api/v1/issues").json()
     assert intact["total"] == 2
     assert len(client.get("/api/v1/projects").json()) == 1
+
+
+def test_api_keys_are_hashed_in_sqlite_masked_on_list_and_returned_once_on_create(
+    client: TestClient,
+    db_path: Path,
+    demo_project: dict[str, Any],
+) -> None:
+    """projects table stores only prefix+SHA-256 hash; GET masks keys; POST returns full key once."""
+    created_res = client.post("/api/v1/projects", json={"name": "Hashed Key Service"})
+    assert created_res.status_code == 201
+    created = created_res.json()
+    full_key = created["api_key"]
+    assert full_key.startswith("tb_live_")
+    assert created["api_key_prefix"] == f"{full_key[:API_KEY_PREFIX_LENGTH]}..."
+
+    # GET /api/v1/projects never exposes plaintext api_key or api_key_hash
+    listed = client.get("/api/v1/projects").json()
+    assert len(listed) == 2
+    for item in listed:
+        assert "api_key" not in item
+        assert "api_key_hash" not in item
+        assert item["api_key_prefix"].endswith("...")
+        assert len(item["api_key_prefix"]) == API_KEY_PREFIX_LENGTH + 3
+
+    # Direct SQLite check: zero plaintext keys and no legacy api_key column
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+        assert "api_key" not in cols
+        assert {"id", "name", "api_key_prefix", "api_key_hash", "created_at"} <= cols
+        rows = conn.execute("SELECT * FROM projects").fetchall()
+    finally:
+        conn.close()
+
+    raw_dump = " ".join(str(col) for row in rows for col in row)
+    assert demo_project["api_key"] not in raw_dump
+    assert full_key not in raw_dump
+    assert hash_api_key(demo_project["api_key"]) in raw_dump
+    assert hash_api_key(full_key) in raw_dump
+
+    # Full key authenticates ingest; masked prefix is rejected with 401
+    assert (
+        client.post(
+            "/api/v1/ingest",
+            json=make_event_payload(),
+            headers={"X-API-Key": full_key},
+        ).status_code
+        == 201
+    )
+    assert (
+        client.post(
+            "/api/v1/ingest",
+            json=make_event_payload(),
+            headers={"X-API-Key": created["api_key_prefix"]},
+        ).status_code
+        == 401
+    )
+
+
+def test_legacy_sqlite_db_migrates_without_losing_child_rows(tmp_path: Path) -> None:
+    """Legacy projects.api_key schema migrates cleanly to prefix+hash while preserving all child rows."""
+    legacy_db = tmp_path / "legacy_trace_beacon.db"
+    legacy_key = "tb_live_11223344556677889900aabbccddeeff"
+    project_id = str(uuid.uuid4())
+    issue_id = str(uuid.uuid4())
+    event_id = str(uuid.uuid4())
+    alert_id = str(uuid.uuid4())
+    ts = utc_now_iso()
+
+    conn = sqlite3.connect(str(legacy_db))
+    try:
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.executescript(
+            """
+            CREATE TABLE projects (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                api_key TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE issues (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                fingerprint TEXT NOT NULL,
+                error_type TEXT NOT NULL,
+                title TEXT NOT NULL,
+                culprit TEXT NOT NULL,
+                level TEXT NOT NULL DEFAULT 'error',
+                status TEXT NOT NULL DEFAULT 'open',
+                occurrence_count INTEGER NOT NULL DEFAULT 1,
+                first_seen TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                UNIQUE(project_id, fingerprint)
+            );
+            CREATE TABLE events (
+                id TEXT PRIMARY KEY,
+                issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                error_type TEXT NOT NULL,
+                message TEXT NOT NULL,
+                stack_trace TEXT,
+                level TEXT NOT NULL DEFAULT 'error',
+                environment TEXT NOT NULL DEFAULT 'production',
+                request_context_json TEXT,
+                extra_json TEXT,
+                sdk_name TEXT,
+                sdk_version TEXT,
+                timestamp TEXT NOT NULL,
+                received_at TEXT NOT NULL
+            );
+            CREATE TABLE spike_alerts (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                event_count INTEGER NOT NULL,
+                window_minutes INTEGER NOT NULL,
+                threshold INTEGER NOT NULL,
+                triggered_at TEXT NOT NULL,
+                acknowledged INTEGER NOT NULL DEFAULT 0
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO projects (id, name, api_key, created_at) VALUES (?, ?, ?, ?)",
+            (project_id, "Legacy Prod", legacy_key, ts),
+        )
+        conn.execute(
+            """
+            INSERT INTO issues (
+                id, project_id, fingerprint, error_type, title, culprit,
+                level, status, occurrence_count, first_seen, last_seen
+            ) VALUES (?, ?, ?, ?, ?, ?, 'error', 'open', 1, ?, ?)
+            """,
+            (issue_id, project_id, "f" * 64, "RuntimeError", "RuntimeError: old", "old.py:run", ts, ts),
+        )
+        conn.execute(
+            """
+            INSERT INTO events (
+                id, issue_id, project_id, error_type, message, stack_trace,
+                level, environment, request_context_json, extra_json,
+                sdk_name, sdk_version, timestamp, received_at
+            ) VALUES (?, ?, ?, 'RuntimeError', 'old', NULL, 'error', 'production', NULL, NULL, NULL, NULL, ?, ?)
+            """,
+            (event_id, issue_id, project_id, ts, ts),
+        )
+        conn.execute(
+            """
+            INSERT INTO spike_alerts (
+                id, project_id, event_count, window_minutes, threshold, triggered_at, acknowledged
+            ) VALUES (?, ?, 10, 5, 10, ?, 0)
+            """,
+            (alert_id, project_id, ts),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        # Migration runs via init_db and preserves existing projects (returns None)
+        assert init_db(legacy_db) is None
+
+        conn = sqlite3.connect(str(legacy_db))
+        try:
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+            assert "api_key" not in cols
+            assert {"api_key_prefix", "api_key_hash"} <= cols
+            proj_row = conn.execute(
+                "SELECT id, name, api_key_prefix, api_key_hash FROM projects WHERE id = ?",
+                (project_id,),
+            ).fetchone()
+            assert proj_row == (
+                project_id,
+                "Legacy Prod",
+                legacy_key[:API_KEY_PREFIX_LENGTH],
+                hash_api_key(legacy_key),
+            )
+            assert legacy_key not in " ".join(str(x) for x in proj_row)
+            assert conn.execute("SELECT id FROM issues").fetchall() == [(issue_id,)]
+            assert conn.execute("SELECT id FROM events").fetchall() == [(event_id,)]
+            assert conn.execute("SELECT id FROM spike_alerts").fetchall() == [(alert_id,)]
+        finally:
+            conn.close()
+
+        # App startup works cleanly and original legacy key still authenticates ingest
+        app = create_app(Settings(db_path=legacy_db))
+        with TestClient(app) as tc:
+            projects = tc.get("/api/v1/projects").json()
+            assert len(projects) == 1
+            assert projects[0]["id"] == project_id
+            assert "api_key" not in projects[0]
+            assert projects[0]["api_key_prefix"] == f"{legacy_key[:API_KEY_PREFIX_LENGTH]}..."
+
+            ingest_res = tc.post(
+                "/api/v1/ingest",
+                json=make_event_payload(message="post-migration event"),
+                headers={"X-API-Key": legacy_key},
+            )
+            assert ingest_res.status_code == 201
+    finally:
+        _assert_sqlite_files_unlocked_and_removed(legacy_db)
+
+
+def test_admin_token_protects_all_seven_management_endpoints_when_configured(
+    app_factory: Callable[..., Any],
+) -> None:
+    """When TRACE_BEACON_ADMIN_TOKEN is set, all 7 mutating admin routes require X-Admin-Token while GET/ingest stay open."""
+    token = "tb-admin-test-token-42"
+    admin_headers = {"X-Admin-Token": token}
+    wrong_headers = {"X-Admin-Token": "wrong-token"}
+
+    with app_factory(admin_token=token, spike_threshold=1) as bundle:
+        client = bundle.client
+        assert bundle.demo_api_key is not None
+        ingest_headers = {"X-API-Key": bundle.demo_api_key}
+
+        # GET endpoints and POST /api/v1/ingest work WITHOUT X-Admin-Token
+        assert client.get("/health").status_code == 200
+        demo = client.get("/api/v1/projects").json()[0]
+        assert client.get("/api/v1/issues").status_code == 200
+        assert client.get("/api/v1/alerts").status_code == 200
+        assert client.get("/api/v1/stats/hourly").status_code == 200
+
+        ev = client.post("/api/v1/ingest", json=make_event_payload(), headers=ingest_headers)
+        assert ev.status_code == 201
+        issue_id = ev.json()["issue_id"]
+        alert_id = client.get("/api/v1/alerts").json()["items"][0]["id"]
+
+        # 1. POST /api/v1/projects
+        assert client.post("/api/v1/projects", json={"name": "Admin Protected"}).status_code == 401
+        assert (
+            client.post(
+                "/api/v1/projects",
+                json={"name": "Admin Protected"},
+                headers=wrong_headers,
+            ).status_code
+            == 401
+        )
+        created = client.post(
+            "/api/v1/projects",
+            json={"name": "Admin Protected"},
+            headers=admin_headers,
+        )
+        assert created.status_code == 201
+        created_id = created.json()["id"]
+
+        # 2. PATCH /api/v1/issues/{id}/status
+        assert client.patch(f"/api/v1/issues/{issue_id}/status", json={"status": "resolved"}).status_code == 401
+        assert (
+            client.patch(
+                f"/api/v1/issues/{issue_id}/status",
+                json={"status": "resolved"},
+                headers=wrong_headers,
+            ).status_code
+            == 401
+        )
+        assert (
+            client.patch(
+                f"/api/v1/issues/{issue_id}/status",
+                json={"status": "resolved"},
+                headers=admin_headers,
+            ).status_code
+            == 200
+        )
+
+        # 3. PATCH /api/v1/alerts/{id}/acknowledge
+        assert client.patch(f"/api/v1/alerts/{alert_id}/acknowledge").status_code == 401
+        assert (
+            client.patch(f"/api/v1/alerts/{alert_id}/acknowledge", headers=wrong_headers).status_code
+            == 401
+        )
+        assert (
+            client.patch(f"/api/v1/alerts/{alert_id}/acknowledge", headers=admin_headers).status_code
+            == 200
+        )
+
+        # 4. POST /api/v1/lab/demo-session
+        assert client.post("/api/v1/lab/demo-session").status_code == 401
+        assert client.post("/api/v1/lab/demo-session", headers=wrong_headers).status_code == 401
+        assert client.post("/api/v1/lab/demo-session", headers=admin_headers).status_code == 200
+
+        # 5. POST /api/v1/lab/trigger (auth runs before 404 project lookup)
+        assert (
+            client.post(
+                "/api/v1/lab/trigger",
+                json={"project_id": "missing-id", "scenario": "zero_division"},
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/api/v1/lab/trigger",
+                json={"project_id": "missing-id", "scenario": "zero_division"},
+                headers=wrong_headers,
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/api/v1/lab/trigger",
+                json={"project_id": "missing-id", "scenario": "zero_division"},
+                headers=admin_headers,
+            ).status_code
+            == 404
+        )
+
+        # 6. DELETE /api/v1/projects/{id}/events
+        assert client.delete(f"/api/v1/projects/{demo['id']}/events").status_code == 401
+        assert (
+            client.delete(
+                f"/api/v1/projects/{demo['id']}/events",
+                headers=wrong_headers,
+            ).status_code
+            == 401
+        )
+        assert (
+            client.delete(
+                f"/api/v1/projects/{demo['id']}/events",
+                headers=admin_headers,
+            ).status_code
+            == 200
+        )
+
+        # 7. DELETE /api/v1/projects/{id}
+        assert client.delete(f"/api/v1/projects/{created_id}").status_code == 401
+        assert (
+            client.delete(f"/api/v1/projects/{created_id}", headers=wrong_headers).status_code
+            == 401
+        )
+        assert (
+            client.delete(f"/api/v1/projects/{created_id}", headers=admin_headers).status_code
+            == 200
+        )
+
+
+def test_lab_demo_session_issues_ephemeral_demo_only_token_and_enforces_ttl(
+    app_factory: Callable[..., Any],
+) -> None:
+    """POST /api/v1/lab/demo-session issues a TTL-bound tb_lab_ token strictly for the default demo project."""
+    now = 500.0
+    with app_factory() as bundle:
+        client = bundle.client
+        bundle.app.state.lab_tokens = EphemeralLabTokenStore(clock=lambda: now)
+
+        demo = client.get("/api/v1/projects").json()[0]
+        custom = client.post("/api/v1/projects", json={"name": "Custom Private Project"}).json()
+
+        sess_res = client.post("/api/v1/lab/demo-session")
+        assert sess_res.status_code == 200
+        sess = sess_res.json()
+        assert sess["project_id"] == demo["id"]
+        assert sess["project_name"] == DEFAULT_PROJECT_NAME
+        assert sess["ingest_key"].startswith("tb_lab_")
+        assert sess["ingest_key"] != bundle.demo_api_key
+        assert sess["ingest_key"] != custom["api_key"]
+        assert sess["expires_in_seconds"] == 60
+
+        # Ephemeral token authenticates ingest for the demo project only
+        ok = client.post(
+            "/api/v1/ingest",
+            json=make_event_payload(message="demo session event"),
+            headers={"X-API-Key": sess["ingest_key"]},
+        )
+        assert ok.status_code == 201
+        demo_issues = client.get("/api/v1/issues", params={"project_id": demo["id"]}).json()
+        custom_issues = client.get("/api/v1/issues", params={"project_id": custom["id"]}).json()
+        assert demo_issues["total"] == 1
+        assert custom_issues["total"] == 0
+
+        # After 60s TTL expires, ephemeral token is rejected with 401
+        now = 561.0
+        expired = client.post(
+            "/api/v1/ingest",
+            json=make_event_payload(message="expired demo session event"),
+            headers={"X-API-Key": sess["ingest_key"]},
+        )
+        assert expired.status_code == 401
+
+        # Deleting the default demo project makes demo-session return 404 (never falls back to custom project)
+        assert client.delete(f"/api/v1/projects/{demo['id']}").status_code == 200
+        assert client.post("/api/v1/lab/demo-session").status_code == 404

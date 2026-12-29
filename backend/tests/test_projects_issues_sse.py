@@ -52,6 +52,7 @@ def test_projects_crud_conflict_clear_and_cascade_delete(
         project = created_res.json()
         assert project["name"] == "Ödeme Servisi"
         assert project["api_key"].startswith("tb_live_")
+        assert project["api_key_prefix"].endswith("...")
         assert project["open_issues_count"] == 0
         assert project["total_events_count"] == 0
 
@@ -70,6 +71,8 @@ def test_projects_crud_conflict_clear_and_cascade_delete(
         projects = client.get("/api/v1/projects").json()
         assert len(projects) == 2
         listed = next(p for p in projects if p["id"] == project["id"])
+        assert "api_key" not in listed
+        assert listed["api_key_prefix"] == project["api_key_prefix"]
         assert listed["open_issues_count"] == 1
         assert listed["total_events_count"] == 2
 
@@ -492,8 +495,22 @@ def test_sse_stream_endpoint_broadcasts_all_platform_event_types(tmp_path: Path)
 
                 pair = [await next_event(), await next_event()]
                 assert [name for name, _ in pair] == ["event_ingested", "spike_alert"]
+                alert_id = pair[1][1]["id"]
                 assert pair[1][1]["project_id"] == project["id"]
                 assert pair[1][1]["event_count"] == 2
+
+                # 3b. alert_acknowledged
+                ack_res = await ac.patch(f"/api/v1/alerts/{alert_id}/acknowledge")
+                assert ack_res.status_code == 200
+                ack_name, ack_data = await next_event()
+                assert ack_name == "alert_acknowledged"
+                assert ack_data == {
+                    "id": alert_id,
+                    "alert_id": alert_id,
+                    "project_id": project["id"],
+                    "project_name": project["name"],
+                    "acknowledged": True,
+                }
 
                 # 4. issue_updated
                 patch_res = await ac.patch(

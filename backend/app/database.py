@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import sqlite3
 import uuid
@@ -11,16 +12,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 DEFAULT_PROJECT_NAME = "Varsayılan Demo Projesi"
+API_KEY_PREFIX_LENGTH = 12
 
 SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS projects (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL UNIQUE,
-        api_key TEXT NOT NULL UNIQUE,
+        api_key_prefix TEXT NOT NULL,
+        api_key_hash TEXT NOT NULL UNIQUE,
         created_at TEXT NOT NULL
     );
     """,
+    "CREATE INDEX IF NOT EXISTS idx_projects_api_key_prefix ON projects(api_key_prefix);",
     """
     CREATE TABLE IF NOT EXISTS issues (
         id TEXT PRIMARY KEY,
@@ -101,6 +105,21 @@ def generate_api_key() -> str:
     return f"tb_live_{secrets.token_hex(16)}"
 
 
+def api_key_prefix(api_key: str) -> str:
+    """Return the indexed non-secret prefix of an API key."""
+    return api_key[:API_KEY_PREFIX_LENGTH]
+
+
+def hash_api_key(api_key: str) -> str:
+    """Compute the SHA-256 hex digest of an API key."""
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def mask_api_key_prefix(prefix: str) -> str:
+    """Format an API key prefix for display."""
+    return f"{prefix}..."
+
+
 @contextmanager
 def get_connection(
     db_path: Path | str,
@@ -142,20 +161,106 @@ def get_connection(
         conn.close()
 
 
-def init_db(db_path: Path | str) -> None:
-    """Create schema tables/indexes and seed a single default project when empty."""
+def _migrate_legacy_projects_if_needed(db_path: Path | str) -> None:
+    """Migrate legacy plaintext projects.api_key column to prefix+hash without losing child rows."""
+    raw_path = str(db_path)
+    if raw_path == ":memory:" or not Path(raw_path).exists():
+        return
+
+    conn = sqlite3.connect(
+        raw_path,
+        timeout=5.0,
+        isolation_level=None,
+        check_same_thread=False,
+    )
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA journal_mode=WAL;")
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)").fetchall()}
+        if "api_key" not in columns:
+            return
+
+        # Disable foreign keys outside any transaction so rebuilding projects never cascades deletes.
+        conn.execute("PRAGMA foreign_keys=OFF;")
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            legacy_rows = conn.execute(
+                "SELECT id, name, api_key, created_at FROM projects"
+            ).fetchall()
+            conn.execute(
+                """
+                CREATE TABLE projects_new (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE,
+                    api_key_prefix TEXT NOT NULL,
+                    api_key_hash TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                );
+                """
+            )
+            for row in legacy_rows:
+                raw_key = str(row["api_key"])
+                conn.execute(
+                    """
+                    INSERT INTO projects_new (id, name, api_key_prefix, api_key_hash, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        row["id"],
+                        row["name"],
+                        api_key_prefix(raw_key),
+                        hash_api_key(raw_key),
+                        row["created_at"],
+                    ),
+                )
+            conn.execute("DROP TABLE projects;")
+            conn.execute("ALTER TABLE projects_new RENAME TO projects;")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_projects_api_key_prefix ON projects(api_key_prefix);"
+            )
+            fk_issues = conn.execute("PRAGMA foreign_key_check;").fetchall()
+            if fk_issues:
+                raise sqlite3.IntegrityError(
+                    f"Foreign key integrity check failed during migration: {fk_issues}"
+                )
+            conn.execute("COMMIT;")
+        except Exception:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK;")
+            raise
+        finally:
+            conn.execute("PRAGMA foreign_keys=ON;")
+    finally:
+        conn.close()
+
+
+def init_db(db_path: Path | str) -> str | None:
+    """Migrate legacy schema if present, create tables/indexes, and seed default project when empty.
+
+    Returns the plaintext API key only when the default project is freshly seeded into an empty DB.
+    """
+    _migrate_legacy_projects_if_needed(db_path)
+
+    seeded_api_key: str | None = None
     with get_connection(db_path, immediate=True) as conn:
         for statement in SCHEMA_STATEMENTS:
             conn.execute(statement)
 
         row = conn.execute("SELECT COUNT(*) AS cnt FROM projects").fetchone()
         if row is not None and row["cnt"] == 0:
+            seeded_api_key = generate_api_key()
             conn.execute(
-                "INSERT INTO projects (id, name, api_key, created_at) VALUES (?, ?, ?, ?)",
+                """
+                INSERT INTO projects (id, name, api_key_prefix, api_key_hash, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
                 (
                     str(uuid.uuid4()),
                     DEFAULT_PROJECT_NAME,
-                    generate_api_key(),
+                    api_key_prefix(seeded_api_key),
+                    hash_api_key(seeded_api_key),
                     utc_now_iso(),
                 ),
             )
+    return seeded_api_key

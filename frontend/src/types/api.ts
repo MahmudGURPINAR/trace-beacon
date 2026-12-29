@@ -10,10 +10,21 @@ export type LabScenario =
 export interface ProjectSummary {
   id: string;
   name: string;
-  api_key: string;
+  api_key_prefix: string;
   created_at: string;
   open_issues_count: number;
   total_events_count: number;
+}
+
+export interface ProjectCreateResponse extends ProjectSummary {
+  api_key: string;
+}
+
+export interface LabDemoSessionResponse {
+  project_id: string;
+  project_name: string;
+  ingest_key: string;
+  expires_in_seconds: number;
 }
 
 export interface ProjectDeleteResponse {

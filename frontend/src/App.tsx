@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ProjectSummary, SpikeAlertItem } from "./types/api";
+import type {
+  ProjectCreateResponse,
+  ProjectSummary,
+  SpikeAlertItem,
+} from "./types/api";
 import {
   acknowledgeAlert,
   fetchAlerts,
@@ -22,6 +26,7 @@ const SSE_EVENT_TYPES = [
   "event_ingested",
   "issue_updated",
   "spike_alert",
+  "alert_acknowledged",
   "project_cleared",
   "project_deleted",
 ] as const;
@@ -42,6 +47,9 @@ export function App() {
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [sessionApiKeys, setSessionApiKeys] = useState<Record<string, string>>(
+    {}
+  );
   const [alerts, setAlerts] = useState<SpikeAlertItem[]>([]);
   const [sseState, setSseState] = useState<SseConnectionState>("connecting");
   const [refreshTick, setRefreshTick] = useState(0);
@@ -71,6 +79,13 @@ export function App() {
       setSelectedProjectId((current) =>
         current && !projectList.some((p) => p.id === current) ? "" : current
       );
+      setSessionApiKeys((prev) => {
+        const ids = new Set(projectList.map((p) => p.id));
+        const entries = Object.entries(prev).filter(([id]) => ids.has(id));
+        return entries.length === Object.keys(prev).length
+          ? prev
+          : Object.fromEntries(entries);
+      });
     } catch {
       lastLoadFailedRef.current = true;
     }
@@ -148,6 +163,22 @@ export function App() {
     setRefreshTick((n) => n + 1);
   }
 
+  function handleProjectCreated(created: ProjectCreateResponse) {
+    setSessionApiKeys((prev) => ({
+      ...prev,
+      [created.id]: created.api_key,
+    }));
+  }
+
+  function handleProjectDeleted(projectId: string) {
+    setSessionApiKeys((prev) => {
+      if (!(projectId in prev)) return prev;
+      const next = { ...prev };
+      delete next[projectId];
+      return next;
+    });
+  }
+
   async function handleProjectsChanged() {
     await loadSharedData();
     setRefreshTick((n) => n + 1);
@@ -191,11 +222,15 @@ export function App() {
         ) : activeTab === "projects" ? (
           <ProjectsSdkView
             projects={projects}
+            sessionApiKeys={sessionApiKeys}
+            onProjectCreated={handleProjectCreated}
+            onProjectDeleted={handleProjectDeleted}
             onProjectsChanged={handleProjectsChanged}
           />
         ) : (
           <TestLabView
             projects={projects}
+            sessionApiKeys={sessionApiKeys}
             onOpenIssue={handleOpenIssue}
             onDataMutated={scheduleRefresh}
           />

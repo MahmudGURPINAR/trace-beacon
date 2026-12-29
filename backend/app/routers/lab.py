@@ -7,12 +7,19 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+from ..auth import DEFAULT_LAB_TOKEN_TTL_SECONDS, require_admin_token
 from ..config import Settings
+from ..database import DEFAULT_PROJECT_NAME
 from ..fingerprint import compute_fingerprint
-from ..models import LabTriggerRequest, LabTriggerResponse
-from ..services import get_issue_by_fingerprint, get_project_by_id, update_issue_status
+from ..models import LabDemoSessionResponse, LabTriggerRequest, LabTriggerResponse
+from ..services import (
+    get_issue_by_fingerprint,
+    get_project_by_id,
+    get_project_by_name,
+    update_issue_status,
+)
 
 router = APIRouter(prefix="/api/v1/lab", tags=["lab"])
 
@@ -91,7 +98,37 @@ def _synthetic_value(*parts: str, sep: str = "-") -> str:
     return sep.join(parts)
 
 
-@router.post("/trigger", response_model=LabTriggerResponse)
+@router.post(
+    "/demo-session",
+    response_model=LabDemoSessionResponse,
+    dependencies=[Depends(require_admin_token)],
+)
+def post_lab_demo_session(request: Request) -> LabDemoSessionResponse:
+    """Issue a short-lived RAM-only ingest token strictly for the default demo project."""
+    settings: Settings = request.app.state.settings
+    project = get_project_by_name(settings.db_path, DEFAULT_PROJECT_NAME)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Default demo project not found",
+        )
+    ingest_key = request.app.state.lab_tokens.issue(
+        project["id"],
+        ttl_seconds=float(DEFAULT_LAB_TOKEN_TTL_SECONDS),
+    )
+    return LabDemoSessionResponse(
+        project_id=project["id"],
+        project_name=project["name"],
+        ingest_key=ingest_key,
+        expires_in_seconds=DEFAULT_LAB_TOKEN_TTL_SECONDS,
+    )
+
+
+@router.post(
+    "/trigger",
+    response_model=LabTriggerResponse,
+    dependencies=[Depends(require_admin_token)],
+)
 def post_lab_trigger(body: LabTriggerRequest, request: Request) -> LabTriggerResponse:
     """Trigger real Python exceptions and deliver them live via trace_beacon Python SDK."""
     settings: Settings = request.app.state.settings
@@ -107,19 +144,24 @@ def post_lab_trigger(body: LabTriggerRequest, request: Request) -> LabTriggerRes
     client_cls = _load_sdk_client_class()
     base_url = _resolve_ingest_base_url(request, settings)
     queue_capacity = max(200, settings.spike_threshold + 20)
-    client = client_cls(
-        endpoint=base_url,
-        api_key=project["api_key"],
-        environment="test-lab",
-        timeout=3.0,
-        max_queue_size=queue_capacity,
-        install_excepthook=False,
+    lab_token = request.app.state.lab_tokens.issue(
+        project["id"],
+        ttl_seconds=float(DEFAULT_LAB_TOKEN_TTL_SECONDS),
     )
 
     sent_count = 0
     detail = ""
+    client: Any = None
 
     try:
+        client = client_cls(
+            endpoint=base_url,
+            api_key=lab_token,
+            environment="test-lab",
+            timeout=3.0,
+            max_queue_size=queue_capacity,
+            install_excepthook=False,
+        )
         if body.scenario == "zero_division":
             try:
                 _raise_zero_division()
@@ -255,4 +297,8 @@ def post_lab_trigger(body: LabTriggerRequest, request: Request) -> LabTriggerRes
             detail=detail,
         )
     finally:
-        client.close(timeout=2.0)
+        try:
+            if client is not None:
+                client.close(timeout=2.0)
+        finally:
+            request.app.state.lab_tokens.revoke(lab_token)

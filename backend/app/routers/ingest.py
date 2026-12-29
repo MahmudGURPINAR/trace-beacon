@@ -7,7 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 
 from ..models import IngestEventRequest, IngestEventResponse
-from ..services import get_project_by_api_key, ingest_event
+from ..services import get_project_by_api_key, get_project_by_id, ingest_event
 
 router = APIRouter(prefix="/api/v1", tags=["ingest"])
 
@@ -29,13 +29,19 @@ def _authenticate_and_rate_limit(
             headers={"Retry-After": str(ip_retry_after)},
         )
 
-    if not x_api_key or not x_api_key.strip():
+    raw_key = x_api_key.strip() if x_api_key else ""
+    if not raw_key:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing or invalid X-API-Key",
         )
 
-    project = get_project_by_api_key(settings.db_path, x_api_key.strip())
+    project = get_project_by_api_key(settings.db_path, raw_key)
+    if project is None:
+        lab_project_id = request.app.state.lab_tokens.resolve(raw_key)
+        if lab_project_id is not None:
+            project = get_project_by_id(settings.db_path, lab_project_id)
+
     if project is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -8,7 +8,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from app.database import DEFAULT_PROJECT_NAME, format_utc_iso, init_db
+from app.database import (
+    API_KEY_PREFIX_LENGTH,
+    DEFAULT_PROJECT_NAME,
+    format_utc_iso,
+    init_db,
+)
 from conftest import make_event_payload
 from fastapi.testclient import TestClient
 
@@ -22,8 +27,11 @@ def test_first_startup_seeds_only_default_demo_project_with_zero_fake_data(
     assert len(projects) == 1
     demo = projects[0]
     assert demo["name"] == DEFAULT_PROJECT_NAME == "Varsayılan Demo Projesi"
-    assert demo["api_key"].startswith("tb_live_")
-    assert len(demo["api_key"]) == len("tb_live_") + 32
+    assert "api_key" not in demo
+    assert "api_key_hash" not in demo
+    assert demo["api_key_prefix"].startswith("tb_live_")
+    assert demo["api_key_prefix"].endswith("...")
+    assert len(demo["api_key_prefix"]) == API_KEY_PREFIX_LENGTH + 3
     assert demo["open_issues_count"] == 0
     assert demo["total_events_count"] == 0
 
@@ -40,7 +48,7 @@ def test_first_startup_seeds_only_default_demo_project_with_zero_fake_data(
     assert hourly["total"] == 0
 
     # Verify directly in SQLite and ensure init_db is idempotent
-    init_db(db_path)
+    assert init_db(db_path) is None
     conn = sqlite3.connect(str(db_path))
     try:
         assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 1

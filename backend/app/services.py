@@ -12,9 +12,12 @@ from typing import Any
 
 from .config import Settings
 from .database import (
+    api_key_prefix,
     format_utc_iso,
     generate_api_key,
     get_connection,
+    hash_api_key,
+    mask_api_key_prefix,
     parse_utc_iso,
     utc_now_iso,
 )
@@ -31,6 +34,7 @@ from .models import (
     IssueStatus,
     IssueSummary,
     ProjectClearResponse,
+    ProjectCreateResponse,
     ProjectSummary,
     SpikeAlertItem,
 )
@@ -94,17 +98,31 @@ def _row_to_alert_item(row: sqlite3.Row) -> SpikeAlertItem:
 
 
 def get_project_by_api_key(db_path: Path | str, api_key: str) -> dict[str, Any] | None:
-    """Look up a project by its X-API-Key using constant-time comparison."""
+    """Look up a project by X-API-Key using prefix lookup and constant-time SHA-256 verification."""
     if not api_key:
         return None
+    prefix = api_key_prefix(api_key)
+    incoming_hash = hash_api_key(api_key)
     with get_connection(db_path) as conn:
-        row = conn.execute(
-            "SELECT id, name, api_key, created_at FROM projects WHERE api_key = ?",
-            (api_key,),
-        ).fetchone()
-    if row is None or not secrets.compare_digest(row["api_key"], api_key):
-        return None
-    return dict(row)
+        rows = conn.execute(
+            """
+            SELECT id, name, api_key_prefix, api_key_hash, created_at
+            FROM projects
+            WHERE api_key_prefix = ?
+            """,
+            (prefix,),
+        ).fetchall()
+
+    matched: dict[str, Any] | None = None
+    for row in rows:
+        if secrets.compare_digest(row["api_key_hash"], incoming_hash):
+            matched = {
+                "id": row["id"],
+                "name": row["name"],
+                "api_key_prefix": row["api_key_prefix"],
+                "created_at": row["created_at"],
+            }
+    return matched
 
 
 def get_project_by_id(db_path: Path | str, project_id: str) -> dict[str, Any] | None:
@@ -113,8 +131,20 @@ def get_project_by_id(db_path: Path | str, project_id: str) -> dict[str, Any] | 
         return None
     with get_connection(db_path) as conn:
         row = conn.execute(
-            "SELECT id, name, api_key, created_at FROM projects WHERE id = ?",
+            "SELECT id, name, api_key_prefix, created_at FROM projects WHERE id = ?",
             (project_id,),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_project_by_name(db_path: Path | str, name: str) -> dict[str, Any] | None:
+    """Look up a project by its exact name."""
+    if not name:
+        return None
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, name, api_key_prefix, created_at FROM projects WHERE name = ?",
+            (name,),
         ).fetchone()
     return dict(row) if row is not None else None
 
@@ -337,7 +367,7 @@ def list_projects(db_path: Path | str) -> list[ProjectSummary]:
             SELECT
                 p.id,
                 p.name,
-                p.api_key,
+                p.api_key_prefix,
                 p.created_at,
                 (
                     SELECT COUNT(*)
@@ -358,7 +388,7 @@ def list_projects(db_path: Path | str) -> list[ProjectSummary]:
         ProjectSummary(
             id=row["id"],
             name=row["name"],
-            api_key=row["api_key"],
+            api_key_prefix=mask_api_key_prefix(row["api_key_prefix"]),
             created_at=row["created_at"],
             open_issues_count=int(row["open_issues_count"]),
             total_events_count=int(row["total_events_count"]),
@@ -367,23 +397,29 @@ def list_projects(db_path: Path | str) -> list[ProjectSummary]:
     ]
 
 
-def create_project(db_path: Path | str, name: str) -> ProjectSummary:
-    """Create a new project with a freshly generated API key."""
+def create_project(db_path: Path | str, name: str) -> ProjectCreateResponse:
+    """Create a new project, store only key prefix+hash, and return full api_key once."""
     project_id = str(uuid.uuid4())
     api_key = generate_api_key()
+    prefix = api_key_prefix(api_key)
+    key_hash = hash_api_key(api_key)
     created_at = utc_now_iso()
     try:
         with get_connection(db_path, immediate=True) as conn:
             conn.execute(
-                "INSERT INTO projects (id, name, api_key, created_at) VALUES (?, ?, ?, ?)",
-                (project_id, name, api_key, created_at),
+                """
+                INSERT INTO projects (id, name, api_key_prefix, api_key_hash, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (project_id, name, prefix, key_hash, created_at),
             )
     except sqlite3.IntegrityError as exc:
         raise DuplicateProjectError(f"Project '{name}' already exists") from exc
 
-    return ProjectSummary(
+    return ProjectCreateResponse(
         id=project_id,
         name=name,
+        api_key_prefix=mask_api_key_prefix(prefix),
         api_key=api_key,
         created_at=created_at,
         open_issues_count=0,
@@ -654,8 +690,12 @@ def list_alerts(
     return AlertListResponse(items=[_row_to_alert_item(row) for row in rows])
 
 
-def acknowledge_alert(db_path: Path | str, alert_id: str) -> SpikeAlertItem | None:
-    """Mark a spike alert as acknowledged."""
+def acknowledge_alert(
+    db_path: Path | str,
+    broker: EventBroker,
+    alert_id: str,
+) -> SpikeAlertItem | None:
+    """Mark a spike alert as acknowledged and broadcast an alert_acknowledged SSE event."""
     with get_connection(db_path, immediate=True) as conn:
         cursor = conn.execute(
             "UPDATE spike_alerts SET acknowledged = 1 WHERE id = ?",
@@ -673,4 +713,17 @@ def acknowledge_alert(db_path: Path | str, alert_id: str) -> SpikeAlertItem | No
             (alert_id,),
         ).fetchone()
 
-    return _row_to_alert_item(row) if row is not None else None
+    if row is None:
+        return None
+    alert = _row_to_alert_item(row)
+    broker.publish(
+        "alert_acknowledged",
+        {
+            "id": alert.id,
+            "alert_id": alert.id,
+            "project_id": alert.project_id,
+            "project_name": alert.project_name,
+            "acknowledged": alert.acknowledged,
+        },
+    )
+    return alert

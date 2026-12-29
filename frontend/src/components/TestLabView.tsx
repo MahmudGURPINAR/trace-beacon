@@ -1,12 +1,19 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, Play } from "lucide-react";
-import { createClient } from "@sdk";
+import { createClient, type TraceBeaconClient } from "@sdk";
 import type { LabScenario, ProjectSummary } from "../types/api";
-import { API_BASE_URL, triggerLabScenario } from "../lib/api";
+import {
+  API_BASE_URL,
+  createLabDemoSession,
+  triggerLabScenario,
+} from "../lib/api";
 import { formatTime } from "../lib/format";
+
+const DEMO_PROJECT_NAME = "Varsayılan Demo Projesi";
 
 interface TestLabViewProps {
   projects: ProjectSummary[];
+  sessionApiKeys: Record<string, string>;
   onOpenIssue: (issueId: string) => void;
   onDataMutated: () => void;
 }
@@ -73,10 +80,12 @@ function triggerBrowserUnhandledRejection(error: Error): void {
 
 export function TestLabView({
   projects,
+  sessionApiKeys,
   onOpenIssue,
   onDataMutated,
 }: TestLabViewProps) {
   const [targetProjectId, setTargetProjectId] = useState<string>("");
+  const [manualApiKey, setManualApiKey] = useState<string>("");
   const [runningKey, setRunningKey] = useState<string | null>(null);
   const [logs, setLogs] = useState<DeliveryLogEntry[]>([]);
   const [logSeq, setLogSeq] = useState(0);
@@ -87,13 +96,25 @@ export function TestLabView({
       return;
     }
     if (!projects.some((p) => p.id === targetProjectId)) {
-      const demo = projects.find((p) => p.name === "Varsayılan Demo Projesi");
+      const demo = projects.find((p) => p.name === DEMO_PROJECT_NAME);
       setTargetProjectId((demo ?? projects[0]).id);
     }
   }, [projects, targetProjectId]);
 
+  useEffect(() => {
+    setManualApiKey("");
+  }, [targetProjectId]);
+
   const targetProject =
     projects.find((p) => p.id === targetProjectId) ?? null;
+  const isDemoProject = targetProject?.name === DEMO_PROJECT_NAME;
+  const sessionKeyForTarget = targetProject
+    ? sessionApiKeys[targetProject.id] ?? ""
+    : "";
+  const effectiveCustomApiKey = sessionKeyForTarget || manualApiKey.trim();
+  const canRunJsSdk = Boolean(
+    targetProject && (isDemoProject || effectiveCustomApiKey)
+  );
 
   function appendLog(entry: Omit<DeliveryLogEntry, "id" | "timestamp">) {
     const nextSeq = logSeq + 1;
@@ -138,18 +159,29 @@ export function TestLabView({
     }
   }
 
+  async function resolveJsApiKey(): Promise<string> {
+    if (isDemoProject) {
+      const session = await createLabDemoSession();
+      return session.ingest_key;
+    }
+    return effectiveCustomApiKey;
+  }
+
   async function handleJsTypeError() {
-    if (!targetProject) return;
+    if (!targetProject || !canRunJsSdk) return;
     const label = "Gerçek tarayıcı TypeError";
     setRunningKey("js-typeerror");
-    const client = createClient({
-      endpoint: API_BASE_URL,
-      apiKey: targetProject.api_key,
-      environment: "browser-lab",
-      timeoutMs: 3000,
-    });
+    let client: TraceBeaconClient | null = null;
 
     try {
+      const apiKey = await resolveJsApiKey();
+      client = createClient({
+        endpoint: API_BASE_URL,
+        apiKey,
+        environment: "browser-lab",
+        timeoutMs: 3000,
+      });
+
       try {
         triggerBrowserCheckoutTypeError();
       } catch (err: unknown) {
@@ -188,24 +220,27 @@ export function TestLabView({
       if (stats.delivered > 0) {
         onDataMutated();
       }
+    } catch (err: unknown) {
+      appendLog({
+        sdk: "JS SDK",
+        label,
+        ok: false,
+        summary:
+          err instanceof Error ? err.message : "JS SDK oturumu başlatılamadı.",
+        issueId: null,
+        reopened: false,
+        spikeTriggered: false,
+      });
     } finally {
-      client.uninstall();
+      client?.uninstall();
       setRunningKey(null);
     }
   }
 
   async function handleJsUnhandledRejection() {
-    if (!targetProject) return;
+    if (!targetProject || !canRunJsSdk) return;
     const label = "Yakalanmamış Promise reddi (unhandledrejection)";
     setRunningKey("js-rejection");
-
-    const client = createClient({
-      endpoint: API_BASE_URL,
-      apiKey: targetProject.api_key,
-      environment: "browser-lab",
-      timeoutMs: 3000,
-      attachGlobalHandlers: true,
-    });
 
     const rejectionError = new Error(
       "Tarayıcı oturum yenileme Promise reddi (Test Laboratuvarı)"
@@ -217,11 +252,24 @@ export function TestLabView({
       }
     };
 
-    window.addEventListener("unhandledrejection", suppressConsoleNoise, {
-      once: true,
-    });
+    let client: TraceBeaconClient | null = null;
+    let listenerAttached = false;
 
     try {
+      const apiKey = await resolveJsApiKey();
+      client = createClient({
+        endpoint: API_BASE_URL,
+        apiKey,
+        environment: "browser-lab",
+        timeoutMs: 3000,
+        attachGlobalHandlers: true,
+      });
+
+      window.addEventListener("unhandledrejection", suppressConsoleNoise, {
+        once: true,
+      });
+      listenerAttached = true;
+
       triggerBrowserUnhandledRejection(rejectionError);
       await new Promise((resolve) => window.setTimeout(resolve, 60));
       await client.flush(3000);
@@ -244,9 +292,22 @@ export function TestLabView({
       if (stats.delivered > 0) {
         onDataMutated();
       }
+    } catch (err: unknown) {
+      appendLog({
+        sdk: "JS SDK",
+        label,
+        ok: false,
+        summary:
+          err instanceof Error ? err.message : "JS SDK oturumu başlatılamadı.",
+        issueId: null,
+        reopened: false,
+        spikeTriggered: false,
+      });
     } finally {
-      window.removeEventListener("unhandledrejection", suppressConsoleNoise);
-      client.uninstall();
+      if (listenerAttached) {
+        window.removeEventListener("unhandledrejection", suppressConsoleNoise);
+      }
+      client?.uninstall();
       setRunningKey(null);
     }
   }
@@ -353,6 +414,45 @@ export function TestLabView({
             </div>
 
             <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+              {targetProject && !isDemoProject && (
+                <div
+                  className="px-4 py-3 space-y-2"
+                  style={{ borderColor: "var(--border-hairline)" }}
+                >
+                  {sessionKeyForTarget ? (
+                    <p className="caption-mono">
+                      Bu oturumda oluşturulan proje API Key'i otomatik kullanılıyor.
+                    </p>
+                  ) : (
+                    <>
+                      <label
+                        htmlFor="lab-custom-api-key"
+                        className="block caption-mono"
+                      >
+                        Proje API Key (yalnızca bu sekmede kullanılır, kaydedilmez)
+                      </label>
+                      <input
+                        id="lab-custom-api-key"
+                        type="password"
+                        autoComplete="off"
+                        value={manualApiKey}
+                        onChange={(e) => setManualApiKey(e.target.value)}
+                        placeholder="tb_live_..."
+                        className="tb-input w-full"
+                      />
+                      {!effectiveCustomApiKey && (
+                        <p
+                          className="text-[12px]"
+                          style={{ color: "var(--text-body)" }}
+                        >
+                          Özel projelerde JS SDK tetikleyicilerini çalıştırmak için proje oluştururken verilen API Key'i yapıştırın.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
               <div
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
                 style={{ borderColor: "var(--border-hairline)" }}
@@ -374,7 +474,7 @@ export function TestLabView({
                 <button
                   type="button"
                   onClick={() => void handleJsTypeError()}
-                  disabled={!targetProject || runningKey !== null}
+                  disabled={!canRunJsSdk || runningKey !== null}
                   className="tb-btn shrink-0"
                 >
                   <Play className="h-3 w-3" aria-hidden="true" />
@@ -400,7 +500,7 @@ export function TestLabView({
                 <button
                   type="button"
                   onClick={() => void handleJsUnhandledRejection()}
-                  disabled={!targetProject || runningKey !== null}
+                  disabled={!canRunJsSdk || runningKey !== null}
                   className="tb-btn shrink-0"
                 >
                   <Play className="h-3 w-3" aria-hidden="true" />

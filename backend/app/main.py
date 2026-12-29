@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .auth import EphemeralLabTokenStore
 from .config import (
     CORS_ALLOW_HEADERS,
     CORS_ALLOW_METHODS,
@@ -32,6 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            application.state.lab_tokens.clear()
             application.state.broker.close()
 
     application = FastAPI(
@@ -46,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         project_limit=cfg.rate_limit_project,
         ip_limit=cfg.rate_limit_ip,
     )
+    application.state.lab_tokens = EphemeralLabTokenStore()
     application.state.broker = EventBroker()
 
     application.add_middleware(

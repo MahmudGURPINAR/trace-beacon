@@ -18,6 +18,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.config import Settings
+from app.database import init_db
 from app.main import create_app
 
 
@@ -29,6 +30,7 @@ class AppContext:
     client: TestClient
     settings: Settings
     db_path: Path
+    demo_api_key: str | None = None
 
 
 def _assert_sqlite_files_unlocked_and_removed(db_path: Path) -> None:
@@ -59,10 +61,12 @@ def app_factory(tmp_path: Path) -> Callable[..., Any]:
         spike_threshold: int = 10,
         spike_cooldown_minutes: int = 5,
         sse_heartbeat_seconds: float = 15.0,
+        admin_token: str | None = None,
     ) -> Iterator[AppContext]:
         nonlocal counter
         counter += 1
         db_path = tmp_path / f"trace_beacon_test_{counter}.db"
+        seeded_demo_api_key = init_db(db_path)
         settings = Settings(
             db_path=db_path,
             rate_limit_window_seconds=rate_limit_window_seconds,
@@ -72,6 +76,7 @@ def app_factory(tmp_path: Path) -> Callable[..., Any]:
             spike_threshold=spike_threshold,
             spike_cooldown_minutes=spike_cooldown_minutes,
             sse_heartbeat_seconds=sse_heartbeat_seconds,
+            admin_token=admin_token,
         )
         application = create_app(settings)
         with TestClient(application) as test_client:
@@ -80,6 +85,7 @@ def app_factory(tmp_path: Path) -> Callable[..., Any]:
                 client=test_client,
                 settings=settings,
                 db_path=db_path,
+                demo_api_key=seeded_demo_api_key,
             )
         _assert_sqlite_files_unlocked_and_removed(db_path)
 
@@ -106,13 +112,17 @@ def db_path(ctx: AppContext) -> Path:
 
 
 @pytest.fixture
-def demo_project(client: TestClient) -> dict[str, Any]:
-    """Return the single default seeded project created on first startup."""
+def demo_project(ctx: AppContext, client: TestClient) -> dict[str, Any]:
+    """Return the default seeded project enriched with its one-time seeded api_key for tests."""
     response = client.get("/api/v1/projects")
     assert response.status_code == 200
     projects = response.json()
     assert len(projects) == 1
-    return projects[0]
+    project = projects[0]
+    assert "api_key" not in project
+    assert project["api_key_prefix"].endswith("...")
+    assert ctx.demo_api_key is not None
+    return {**project, "api_key": ctx.demo_api_key}
 
 
 def make_event_payload(**overrides: Any) -> dict[str, Any]:
