@@ -74,7 +74,9 @@ def _terminate_pid(proc: subprocess.Popen[str]) -> None:
 @pytest.fixture(scope="module")
 def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LiveServer]:
     """Start real uvicorn on 127.0.0.1:8010 with isolated tmp_path DB and tear down by PID."""
-    assert not _port_is_accepting("127.0.0.1", 8010), "Port 8010 must be free before starting live server"
+    assert not _port_is_accepting("127.0.0.1", 8010), (
+        "Port 8010 must be free before starting live server"
+    )
 
     temp_dir = tmp_path_factory.mktemp("live_8010_db")
     db_path = temp_dir / "live_trace_beacon.db"
@@ -144,7 +146,7 @@ def live_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LiveServer
 
 
 def test_python_sdk_uses_only_stdlib_imports_and_valid_pyproject() -> None:
-    """Verify sdks/python/trace_beacon.py uses only stdlib modules and pyproject.toml is valid PEP 621."""
+    """Verify sdks/python/trace_beacon.py uses only stdlib and pyproject.toml is valid PEP 621."""
     tree = ast.parse(PYTHON_SDK_PATH.read_text(encoding="utf-8"), filename=str(PYTHON_SDK_PATH))
     imported_roots: set[str] = set()
     for node in ast.walk(tree):
@@ -169,7 +171,7 @@ def test_python_sdk_uses_only_stdlib_imports_and_valid_pyproject() -> None:
 
 
 def test_python_sdk_live_ingest_grouping_masking_and_excepthook(live_server: LiveServer) -> None:
-    """Python SDK sends real exceptions + PII to live 127.0.0.1:8010, groups fingerprints, and restores excepthook."""
+    """Python SDK sends exceptions + PII live to 8010, groups issues, and restores excepthook."""
     sdk = _load_python_sdk_module()
 
     proj_res = httpx.post(
@@ -308,7 +310,7 @@ def test_python_sdk_live_ingest_grouping_masking_and_excepthook(live_server: Liv
 def test_js_sdk_node24_live_ingest_grouping_masking_and_window_handlers(
     live_server: LiveServer,
 ) -> None:
-    """Node 24 imports sdks/js/trace-beacon.js, sends real TypeError + PII to live 8010, and validates window hooks."""
+    """Node imports js SDK, sends real TypeError + PII live to 8010, and validates window hooks."""
     proj_res = httpx.post(
         f"{live_server.base_url}/api/v1/projects",
         json={"name": "JS SDK Node 24 Canlı Test"},
@@ -513,7 +515,7 @@ console.log(JSON.stringify({
 
 
 def test_both_sdks_fail_safe_when_server_down_or_invalid_scheme(live_server: LiveServer) -> None:
-    """Both Python and JS SDKs must never throw or emit unhandledRejection on closed port, file://, or 401."""
+    """Python and JS SDKs never throw or reject unhandled on closed port, file://, or 401."""
     closed_port = _get_unused_local_port()
     closed_url = f"http://127.0.0.1:{closed_port}"
 
@@ -564,7 +566,7 @@ def test_both_sdks_fail_safe_when_server_down_or_invalid_scheme(live_server: Liv
     finally:
         unauth_client.close(timeout=1.0)
 
-    # 2. JS SDK (Node 24) fail-safe: closed port, file:// scheme, HTTP 401 -> 0 exceptions, 0 unhandledRejection
+    # 2. JS SDK fail-safe: closed port, file:// scheme, HTTP 401 -> 0 uncaught/unhandled
     node_failsafe_script = r"""
 import { pathToFileURL } from "node:url";
 
@@ -635,7 +637,9 @@ console.log(JSON.stringify({
         timeout=15.0,
         check=False,
     )
-    assert run_fs.returncode == 0, f"Node fail-safe script failed (code={run_fs.returncode}):\n{run_fs.stderr}"
+    assert run_fs.returncode == 0, (
+        f"Node fail-safe script failed (code={run_fs.returncode}):\n{run_fs.stderr}"
+    )
     fs_out = json.loads(run_fs.stdout.strip().splitlines()[-1])
     assert fs_out["uncaughtCount"] == 0
     assert fs_out["unhandledCount"] == 0
@@ -650,7 +654,7 @@ console.log(JSON.stringify({
 
 
 def test_lab_trigger_all_five_scenarios_and_error_codes_live_8010(live_server: LiveServer) -> None:
-    """POST /api/v1/lab/trigger delivers all 5 scenarios live over HTTP via Python SDK and enforces 404/422."""
+    """POST /api/v1/lab/trigger delivers all 5 scenarios via Python SDK and enforces 404/422."""
     lab_proj = httpx.post(
         f"{live_server.base_url}/api/v1/projects",
         json={"name": "Test Lab Senaryo Projesi"},
@@ -890,7 +894,7 @@ def test_concurrent_same_fingerprint_ingest_has_zero_sqlite_races(
     live_server: LiveServer,
     tmp_path: Path,
 ) -> None:
-    """Simultaneous ingest calls for the same new fingerprint must never raise IntegrityError or HTTP 500."""
+    """Simultaneous ingest for the same new fingerprint must never raise IntegrityError or 500."""
     import concurrent.futures
     import threading
 

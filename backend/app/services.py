@@ -169,7 +169,7 @@ def ingest_event(
     project: dict[str, Any],
     payload: IngestEventRequest,
 ) -> IngestEventResponse:
-    """Scrub, fingerprint, upsert issue (with regression), store event, check spikes, publish SSE."""
+    """Scrub, fingerprint, upsert issue with regression, store event, check spikes, publish SSE."""
     scrubbed_message = scrub_text(payload.message)
     scrubbed_stack = scrub_text(payload.stack_trace) if payload.stack_trace is not None else None
     scrubbed_req_ctx = (
@@ -205,7 +205,11 @@ def ingest_event(
 
     with get_connection(settings.db_path, immediate=True) as conn:
         existing = conn.execute(
-            "SELECT id, status, occurrence_count FROM issues WHERE project_id = ? AND fingerprint = ?",
+            """
+            SELECT id, status, occurrence_count
+            FROM issues
+            WHERE project_id = ? AND fingerprint = ?
+            """,
             (project_id, fingerprint),
         ).fetchone()
 

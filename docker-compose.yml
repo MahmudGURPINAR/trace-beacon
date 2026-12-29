@@ -12,6 +12,8 @@ services:
       TRACE_BEACON_DB_PATH: "/app/data/trace_beacon.db"
       TRACE_BEACON_LAB_INGEST_BASE_URL: "http://127.0.0.1:8010"
       TRACE_BEACON_CORS_ORIGINS: "${TRACE_BEACON_CORS_ORIGINS:-http://localhost:5174,http://127.0.0.1:5174}"
+      TRACE_BEACON_FORWARDED_ALLOW_IPS: "${TRACE_BEACON_FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
+      TRACE_BEACON_ADMIN_TOKEN: "${TRACE_BEACON_ADMIN_TOKEN:-}"
     volumes:
       - trace_beacon_data:/app/data
     healthcheck:

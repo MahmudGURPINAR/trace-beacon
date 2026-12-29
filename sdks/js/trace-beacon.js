@@ -1,6 +1,6 @@
 /**
  * Trace Beacon JavaScript SDK (ESM, zero dependencies).
- * Works in modern browsers (Vite/React) and Node.js 24+.
+ * Works in modern browsers (Vite/React) and Node.js 20+.
  */
 
 const SDK_NAME = "trace-beacon-js";

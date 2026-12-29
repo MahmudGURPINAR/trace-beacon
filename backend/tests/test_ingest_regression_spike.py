@@ -68,7 +68,9 @@ def test_repeated_events_group_into_same_issue_and_update_counts_and_timestamps(
 
     first_payload = make_event_payload(
         message="division by zero on invoice 1",
-        stack_trace='Traceback (most recent call last):\n  File "D:\\app\\math_ops.py", line 10, in div\n',
+        stack_trace=(
+            'Traceback (most recent call last):\n  File "D:\\app\\math_ops.py", line 10, in div\n'
+        ),
     )
     res1 = client.post("/api/v1/ingest", json=first_payload, headers=headers)
     assert res1.status_code == 201
@@ -84,7 +86,9 @@ def test_repeated_events_group_into_same_issue_and_update_counts_and_timestamps(
 
     second_payload = make_event_payload(
         message="division by zero on invoice 99",
-        stack_trace='Traceback (most recent call last):\n  File "/srv/app/math_ops.py", line 88, in div\n',
+        stack_trace=(
+            'Traceback (most recent call last):\n  File "/srv/app/math_ops.py", line 88, in div\n'
+        ),
     )
     res2 = client.post("/api/v1/ingest", json=second_payload, headers=headers)
     assert res2.status_code == 201
@@ -108,7 +112,10 @@ def test_repeated_events_group_into_same_issue_and_update_counts_and_timestamps(
             "/api/v1/ingest",
             json=make_event_payload(
                 message=f"division by zero #{idx}",
-                stack_trace='Traceback (most recent call last):\n  File "/srv/app/math_ops.py", line 90, in div\n',
+                stack_trace=(
+                    "Traceback (most recent call last):\n"
+                    '  File "/srv/app/math_ops.py", line 90, in div\n'
+                ),
             ),
             headers=headers,
         )
@@ -242,7 +249,7 @@ def test_spike_alert_5min_10_events_cooldown_and_acknowledge(
     db_path: Path,
     demo_project: dict[str, Any],
 ) -> None:
-    """Default 5 min / 10 events triggers one spike alert, suppresses spam during cooldown, supports acknowledge."""
+    """Default 5m/10-event threshold triggers one alert, respects cooldown, and supports ack."""
     headers = {"X-API-Key": demo_project["api_key"]}
 
     # First 9 events stay below threshold (10)

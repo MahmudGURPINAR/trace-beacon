@@ -34,13 +34,13 @@ jobs:
           pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 
       - name: Run ruff lint
-        run: ruff check backend sdks/python
+        run: ruff check .
 
       - name: Run pytest
         run: pytest backend/tests -v
 
       - name: Run bandit security scan
-        run: bandit -r backend/app sdks/python
+        run: bandit -c pyproject.toml -r backend sdks/python
 
   frontend:
     name: Frontend (Typecheck & Build)

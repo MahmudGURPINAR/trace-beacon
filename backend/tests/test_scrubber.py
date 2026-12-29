@@ -85,7 +85,7 @@ def test_non_sensitive_keys_including_pwd_substring_are_not_false_positives() ->
 
 
 def test_nested_dicts_lists_and_tuples_are_scrubbed() -> None:
-    """Nested dicts, lists, and tuples have both sensitive keys and inline text patterns scrubbed."""
+    """Nested dicts, lists, and tuples have sensitive keys and inline text patterns scrubbed."""
     raw = {
         "request": {
             "headers": {
@@ -137,7 +137,7 @@ def test_depth_limit_prevents_recursion_and_masks_beyond_max_depth() -> None:
 
 
 def test_text_regex_masking_email_cards_bearer_and_inline_kv() -> None:
-    """Email, Luhn-valid cards (13-16 digits/Amex), Bearer tokens, and inline kv pairs are masked."""
+    """Email, Luhn-valid cards (13-16 digits/Amex), Bearer tokens, and inline kv are masked."""
     assert scrub_text("Contact jane.doe+billing@corp.example.com now") == f"Contact {MASK} now"
     assert scrub_text("Card: 4532-1234-5678-9014 charged") == f"Card: {MASK} charged"
     assert scrub_text("Card: 4532 1234 5678 9014 charged") == f"Card: {MASK} charged"
@@ -158,8 +158,13 @@ def test_text_regex_masking_email_cards_bearer_and_inline_kv() -> None:
         == f"query password={MASK}&api_key={MASK}&user=ali"
     )
     assert (
-        scrub_text("cfg passwd: p2, pwd=p3, access_token=at1, refresh_token=rt1, secret='s1', cvv:999")
-        == f"cfg passwd:{MASK}, pwd={MASK}, access_token={MASK}, refresh_token={MASK}, secret={MASK}, cvv:{MASK}"
+        scrub_text(
+            "cfg passwd: p2, pwd=p3, access_token=at1, refresh_token=rt1, secret='s1', cvv:999"
+        )
+        == (
+            f"cfg passwd:{MASK}, pwd={MASK}, access_token={MASK}, "
+            f"refresh_token={MASK}, secret={MASK}, cvv:{MASK}"
+        )
     )
 
 
@@ -172,7 +177,7 @@ def test_luhn_invalid_numbers_and_unix_ms_timestamps_are_not_masked() -> None:
         "ref13 4111111111111 ok",
         "amex_bad 3782-822463-10001 ok",
         "batch 9000123456789012 finished",
-        "unicode_digits \u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0661\u0663 ok",
+        "unicode_digits " + "\u0661" * 15 + "\u0663 ok",
     ]
     for sample in samples:
         assert scrub_text(sample) == sample
@@ -228,7 +233,8 @@ def test_raw_sensitive_data_is_never_written_to_sqlite(
         "error_type": "PaymentError",
         "message": (
             "Charge failed for victim.user@private-bank.example with card 4532-1234-5678-9014 "
-            "and password=InlinePass_9991 on 2026-12-19T09:16:37Z req 550e8400-e29b-41d4-a716-446655440000"
+            "and password=InlinePass_9991 on 2026-12-19T09:16:37Z "
+            "req 550e8400-e29b-41d4-a716-446655440000"
         ),
         "stack_trace": (
             "Traceback (most recent call last):\n"

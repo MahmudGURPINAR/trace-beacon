@@ -41,7 +41,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         UNIQUE(project_id, fingerprint)
     );
     """,
-    "CREATE INDEX IF NOT EXISTS idx_issues_project_last_seen ON issues(project_id, last_seen DESC);",
+    (
+        "CREATE INDEX IF NOT EXISTS idx_issues_project_last_seen "
+        "ON issues(project_id, last_seen DESC);"
+    ),
     "CREATE INDEX IF NOT EXISTS idx_issues_status ON issues(status);",
     """
     CREATE TABLE IF NOT EXISTS events (
@@ -62,7 +65,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
     );
     """,
     "CREATE INDEX IF NOT EXISTS idx_events_issue_received ON events(issue_id, received_at DESC);",
-    "CREATE INDEX IF NOT EXISTS idx_events_project_received ON events(project_id, received_at DESC);",
+    (
+        "CREATE INDEX IF NOT EXISTS idx_events_project_received "
+        "ON events(project_id, received_at DESC);"
+    ),
     """
     CREATE TABLE IF NOT EXISTS spike_alerts (
         id TEXT PRIMARY KEY,
@@ -74,7 +80,10 @@ SCHEMA_STATEMENTS: tuple[str, ...] = (
         acknowledged INTEGER NOT NULL DEFAULT 0
     );
     """,
-    "CREATE INDEX IF NOT EXISTS idx_spike_alerts_project_triggered ON spike_alerts(project_id, triggered_at DESC);",
+    (
+        "CREATE INDEX IF NOT EXISTS idx_spike_alerts_project_triggered "
+        "ON spike_alerts(project_id, triggered_at DESC);"
+    ),
 )
 
 
@@ -181,7 +190,7 @@ def _migrate_legacy_projects_if_needed(db_path: Path | str) -> None:
         if "api_key" not in columns:
             return
 
-        # Disable foreign keys outside any transaction so rebuilding projects never cascades deletes.
+        # Disable foreign keys outside a transaction so rebuilding projects never cascades deletes.
         conn.execute("PRAGMA foreign_keys=OFF;")
         conn.execute("BEGIN IMMEDIATE;")
         try:
@@ -217,7 +226,8 @@ def _migrate_legacy_projects_if_needed(db_path: Path | str) -> None:
             conn.execute("DROP TABLE projects;")
             conn.execute("ALTER TABLE projects_new RENAME TO projects;")
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_projects_api_key_prefix ON projects(api_key_prefix);"
+                "CREATE INDEX IF NOT EXISTS idx_projects_api_key_prefix "
+                "ON projects(api_key_prefix);"
             )
             fk_issues = conn.execute("PRAGMA foreign_key_check;").fetchall()
             if fk_issues:

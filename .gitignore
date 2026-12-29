@@ -24,8 +24,6 @@ backend/data/
 .env.*
 *.log
 
-# Local-only documentation (NEVER push to GitHub)
-
 # OS / Editor
 .DS_Store
 Thumbs.db

@@ -82,7 +82,7 @@ if __name__ == "__main__":
 
     runtime_settings = load_settings()
     uvicorn.run(
-        "app.main:app",
+        "backend.app.main:app",
         host=runtime_settings.host,
         port=runtime_settings.port,
     )

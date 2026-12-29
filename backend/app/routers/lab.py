@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import ipaddress
 import urllib.parse
 from pathlib import Path
 from typing import Any
@@ -66,7 +67,14 @@ def _resolve_ingest_base_url(request: Request, settings: Settings) -> str:
         target_host = "127.0.0.1" if hostname == "localhost" else hostname
         return f"{parsed.scheme}://{target_host}:{parsed.port}"
 
-    return f"http://{settings.host}:{settings.port}"
+    target_host = settings.host
+    try:
+        if ipaddress.ip_address(target_host).is_unspecified:
+            target_host = "127.0.0.1"
+    except ValueError:
+        pass
+
+    return f"http://{target_host}:{settings.port}"
 
 
 def _raise_zero_division() -> None:
@@ -278,19 +286,23 @@ def post_lab_trigger(body: LabTriggerRequest, request: Request) -> LabTriggerRes
                         sent_count += 1
             client.flush(timeout=10.0)
             detail = (
-                f"{settings.spike_threshold} adet ConnectionError Python SDK üzerinden canlı gönderildi."
+                f"{settings.spike_threshold} adet ConnectionError "
+                "Python SDK üzerinden canlı gönderildi."
             )
 
         stats = client.get_stats()
         last_resp = client.last_response
         all_resps = client.recent_responses
 
+        last_issue_id = (
+            str(last_resp["issue_id"]) if last_resp and last_resp.get("issue_id") else None
+        )
         return LabTriggerResponse(
             scenario=body.scenario,
             project_id=project["id"],
             sent_count=sent_count,
             delivered_count=int(stats["delivered"]),
-            issue_id=str(last_resp["issue_id"]) if last_resp and last_resp.get("issue_id") else None,
+            issue_id=last_issue_id,
             status=last_resp["status"] if last_resp and last_resp.get("status") else None,
             reopened=any(bool(item.get("reopened")) for item in all_resps),
             spike_triggered=any(bool(item.get("spike_triggered")) for item in all_resps),

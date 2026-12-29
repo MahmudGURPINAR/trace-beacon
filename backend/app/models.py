@@ -81,7 +81,8 @@ class IngestEventRequest(BaseModel):
                 total_bytes += len(encoded)
         if total_bytes > MAX_FREEFORM_JSON_BYTES:
             raise ValueError(
-                f"Combined request_context and extra JSON size exceeds {MAX_FREEFORM_JSON_BYTES} bytes"
+                "Combined request_context and extra JSON size exceeds "
+                f"{MAX_FREEFORM_JSON_BYTES} bytes"
             )
         return self
 

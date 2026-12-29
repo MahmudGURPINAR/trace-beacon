@@ -22,8 +22,10 @@ from app.database import (
 from app.main import create_app
 from app.models import MAX_FREEFORM_JSON_BYTES
 from app.rate_limiter import SlidingWindowRateLimiter
+from app.routers.lab import _resolve_ingest_base_url
 from conftest import _assert_sqlite_files_unlocked_and_removed, make_event_payload
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 
 def test_missing_blank_or_invalid_api_key_returns_401(client: TestClient) -> None:
@@ -52,7 +54,7 @@ def test_invalid_schema_and_extra_fields_return_422(
     client: TestClient,
     demo_project: dict[str, Any],
 ) -> None:
-    """Strict Pydantic v2 schemas reject missing required fields, bad enums/timestamps, and extra keys."""
+    """Strict Pydantic schemas reject missing fields, invalid enums/timestamps, and extra keys."""
     headers = {"X-API-Key": demo_project["api_key"]}
 
     bad_payloads = [
@@ -96,8 +98,10 @@ def test_invalid_schema_and_extra_fields_return_422(
 def test_project_rate_limit_returns_429_with_retry_after_ge_1(
     app_factory: Callable[..., Any],
 ) -> None:
-    """Exceeding project rate limit returns 429 + Retry-After >= 1 while other projects stay unaffected."""
-    with app_factory(rate_limit_window_seconds=60, rate_limit_project=3, rate_limit_ip=50) as bundle:
+    """Exceeding project rate limit returns 429 + Retry-After >= 1 without blocking others."""
+    with app_factory(
+        rate_limit_window_seconds=60, rate_limit_project=3, rate_limit_ip=50
+    ) as bundle:
         client = bundle.client
         project_1 = client.get("/api/v1/projects").json()[0]
         assert "api_key" not in project_1
@@ -143,8 +147,10 @@ def test_project_rate_limit_returns_429_with_retry_after_ge_1(
 def test_ip_rate_limit_returns_429_with_retry_after_ge_1(
     app_factory: Callable[..., Any],
 ) -> None:
-    """Exceeding IP rate limit returns 429 + Retry-After >= 1 across all projects from the same IP."""
-    with app_factory(rate_limit_window_seconds=60, rate_limit_project=50, rate_limit_ip=3) as bundle:
+    """Exceeding IP rate limit returns 429 + Retry-After >= 1 across projects from same IP."""
+    with app_factory(
+        rate_limit_window_seconds=60, rate_limit_project=50, rate_limit_ip=3
+    ) as bundle:
         client = bundle.client
         project_1 = client.get("/api/v1/projects").json()[0]
         assert "api_key" not in project_1
@@ -237,7 +243,7 @@ def test_rate_limiter_prunes_expired_ip_and_project_keys() -> None:
 
 
 def test_rate_limiter_max_keys_caps_spoofed_ip_flood_and_recovers() -> None:
-    """max_keys bounds memory during spoofed floods, returns Retry-After >= 1, and recovers on expiry."""
+    """max_keys bounds memory under spoofed floods, returns Retry-After >= 1, and recovers."""
     with pytest.raises(ValueError, match="max_keys"):
         SlidingWindowRateLimiter(max_keys=0)
 
@@ -299,7 +305,8 @@ def test_freeform_dict_size_limit_64kb_and_utf8_byte_counting(
 
     # Exact at-limit (65,536 bytes) succeeds with 201
     at_limit_extra = {"d": "a" * (MAX_FREEFORM_JSON_BYTES - overhead)}
-    assert len(json.dumps(at_limit_extra, ensure_ascii=False).encode("utf-8")) == MAX_FREEFORM_JSON_BYTES
+    at_limit_size = len(json.dumps(at_limit_extra, ensure_ascii=False).encode("utf-8"))
+    assert at_limit_size == MAX_FREEFORM_JSON_BYTES
     res_ok = client.post(
         "/api/v1/ingest",
         json=make_event_payload(extra=at_limit_extra),
@@ -376,7 +383,7 @@ def test_freeform_dict_size_limit_64kb_and_utf8_byte_counting(
 def test_cors_allows_loopback_rejects_external_origins_and_disables_credentials(
     client: TestClient,
 ) -> None:
-    """CORS permits localhost:5174 and loopback origins, blocks external origins, never allows credentials."""
+    """CORS permits loopback origins, blocks external origins, and never allows credentials."""
     for allowed_origin in (
         "http://localhost:5174",
         "http://127.0.0.1:5174",
@@ -425,7 +432,7 @@ def test_sql_injection_payloads_in_search_and_filters_are_neutralized(
     client: TestClient,
     demo_project: dict[str, Any],
 ) -> None:
-    """Parameterized SQL queries neutralize SQLi payloads in issue search, project filters, alerts, stats."""
+    """Parameterized SQL neutralizes SQLi payloads in issue search, filters, alerts, and stats."""
     headers = {"X-API-Key": demo_project["api_key"]}
     assert (
         client.post(
@@ -491,7 +498,7 @@ def test_api_keys_are_hashed_in_sqlite_masked_on_list_and_returned_once_on_creat
     db_path: Path,
     demo_project: dict[str, Any],
 ) -> None:
-    """projects table stores only prefix+SHA-256 hash; GET masks keys; POST returns full key once."""
+    """projects stores only prefix+SHA-256 hash; GET masks keys; POST returns full key once."""
     created_res = client.post("/api/v1/projects", json={"name": "Hashed Key Service"})
     assert created_res.status_code == 201
     created = created_res.json()
@@ -544,7 +551,7 @@ def test_api_keys_are_hashed_in_sqlite_masked_on_list_and_returned_once_on_creat
 
 
 def test_legacy_sqlite_db_migrates_without_losing_child_rows(tmp_path: Path) -> None:
-    """Legacy projects.api_key schema migrates cleanly to prefix+hash while preserving all child rows."""
+    """Legacy projects.api_key schema migrates to prefix+hash while preserving all child rows."""
     legacy_db = tmp_path / "legacy_trace_beacon.db"
     legacy_key = "tb_live_11223344556677889900aabbccddeeff"
     project_id = str(uuid.uuid4())
@@ -616,7 +623,16 @@ def test_legacy_sqlite_db_migrates_without_losing_child_rows(tmp_path: Path) -> 
                 level, status, occurrence_count, first_seen, last_seen
             ) VALUES (?, ?, ?, ?, ?, ?, 'error', 'open', 1, ?, ?)
             """,
-            (issue_id, project_id, "f" * 64, "RuntimeError", "RuntimeError: old", "old.py:run", ts, ts),
+            (
+                issue_id,
+                project_id,
+                "f" * 64,
+                "RuntimeError",
+                "RuntimeError: old",
+                "old.py:run",
+                ts,
+                ts,
+            ),
         )
         conn.execute(
             """
@@ -624,7 +640,10 @@ def test_legacy_sqlite_db_migrates_without_losing_child_rows(tmp_path: Path) -> 
                 id, issue_id, project_id, error_type, message, stack_trace,
                 level, environment, request_context_json, extra_json,
                 sdk_name, sdk_version, timestamp, received_at
-            ) VALUES (?, ?, ?, 'RuntimeError', 'old', NULL, 'error', 'production', NULL, NULL, NULL, NULL, ?, ?)
+            ) VALUES (
+                ?, ?, ?, 'RuntimeError', 'old', NULL, 'error', 'production',
+                NULL, NULL, NULL, NULL, ?, ?
+            )
             """,
             (event_id, issue_id, project_id, ts, ts),
         )
@@ -688,7 +707,7 @@ def test_legacy_sqlite_db_migrates_without_losing_child_rows(tmp_path: Path) -> 
 def test_admin_token_protects_all_seven_management_endpoints_when_configured(
     app_factory: Callable[..., Any],
 ) -> None:
-    """When TRACE_BEACON_ADMIN_TOKEN is set, all 7 mutating admin routes require X-Admin-Token while GET/ingest stay open."""
+    """Configured admin token protects all 7 mutating routes while GET and ingest stay open."""
     token = "tb-admin-test-token-42"
     admin_headers = {"X-Admin-Token": token}
     wrong_headers = {"X-Admin-Token": "wrong-token"}
@@ -729,7 +748,12 @@ def test_admin_token_protects_all_seven_management_endpoints_when_configured(
         created_id = created.json()["id"]
 
         # 2. PATCH /api/v1/issues/{id}/status
-        assert client.patch(f"/api/v1/issues/{issue_id}/status", json={"status": "resolved"}).status_code == 401
+        assert (
+            client.patch(
+                f"/api/v1/issues/{issue_id}/status", json={"status": "resolved"}
+            ).status_code
+            == 401
+        )
         assert (
             client.patch(
                 f"/api/v1/issues/{issue_id}/status",
@@ -750,11 +774,15 @@ def test_admin_token_protects_all_seven_management_endpoints_when_configured(
         # 3. PATCH /api/v1/alerts/{id}/acknowledge
         assert client.patch(f"/api/v1/alerts/{alert_id}/acknowledge").status_code == 401
         assert (
-            client.patch(f"/api/v1/alerts/{alert_id}/acknowledge", headers=wrong_headers).status_code
+            client.patch(
+                f"/api/v1/alerts/{alert_id}/acknowledge", headers=wrong_headers
+            ).status_code
             == 401
         )
         assert (
-            client.patch(f"/api/v1/alerts/{alert_id}/acknowledge", headers=admin_headers).status_code
+            client.patch(
+                f"/api/v1/alerts/{alert_id}/acknowledge", headers=admin_headers
+            ).status_code
             == 200
         )
 
@@ -820,7 +848,7 @@ def test_admin_token_protects_all_seven_management_endpoints_when_configured(
 def test_lab_demo_session_issues_ephemeral_demo_only_token_and_enforces_ttl(
     app_factory: Callable[..., Any],
 ) -> None:
-    """POST /api/v1/lab/demo-session issues a TTL-bound tb_lab_ token strictly for the default demo project."""
+    """POST /api/v1/lab/demo-session issues a TTL-bound tb_lab_ token strictly for demo project."""
     now = 500.0
     with app_factory() as bundle:
         client = bundle.client
@@ -860,6 +888,35 @@ def test_lab_demo_session_issues_ephemeral_demo_only_token_and_enforces_ttl(
         )
         assert expired.status_code == 401
 
-        # Deleting the default demo project makes demo-session return 404 (never falls back to custom project)
+        # Deleting default demo project returns 404 (never falls back to custom project)
         assert client.delete(f"/api/v1/projects/{demo['id']}").status_code == 200
         assert client.post("/api/v1/lab/demo-session").status_code == 404
+
+
+def test_lab_resolve_ingest_base_url_maps_unspecified_host_to_loopback() -> None:
+    """Unspecified bind hosts (0.0.0.0 / ::) fall back to 127.0.0.1 for Windows compatibility."""
+    scope = {
+        "type": "http",
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/v1/lab/trigger",
+        "query_string": b"",
+        "headers": [],
+        "server": ("trace-beacon.internal", 8010),
+    }
+    req = Request(scope)
+    unspecified_v4 = ".".join(["0"] * 4)
+
+    assert (
+        _resolve_ingest_base_url(req, Settings(host=unspecified_v4, port=8010))
+        == "http://127.0.0.1:8010"
+    )
+    assert (
+        _resolve_ingest_base_url(req, Settings(host="::", port=8025))
+        == "http://127.0.0.1:8025"
+    )
+    assert (
+        _resolve_ingest_base_url(req, Settings(host="127.0.0.1", port=8010))
+        == "http://127.0.0.1:8010"
+    )

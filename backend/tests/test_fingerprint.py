@@ -123,7 +123,7 @@ def test_frameless_fallback_normalizes_numbers_and_hex_addresses() -> None:
 
 
 def test_different_error_type_file_or_function_produces_distinct_fingerprints() -> None:
-    """Changing error class, filename, or function name must separate issues into distinct hashes."""
+    """Changing error class, filename, or function name produces distinct fingerprints."""
     trace_a = '  File "billing.py", line 10, in charge\n'
     trace_b = '  File "billing.py", line 10, in refund\n'
     trace_c = '  File "orders.py", line 10, in charge\n'

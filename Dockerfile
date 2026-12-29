@@ -26,7 +26,7 @@ USER appuser
 
 EXPOSE 8010
 
-CMD ["python", "-m", "uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8010"]
+CMD ["sh", "-c", "exec python -m uvicorn backend.app.main:app --host 0.0.0.0 --port 8010 --proxy-headers --forwarded-allow-ips=\"${TRACE_BEACON_FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}\""]
 
 
 # Frontend build target (Vite production bundle)
@@ -47,12 +47,10 @@ RUN npm run build
 
 
 # Frontend static and reverse-proxy target (Nginx on port 5174)
-FROM nginx:1.27-alpine AS frontend
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS frontend
 
-RUN rm -f /etc/nginx/conf.d/default.conf
-
-COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=frontend-builder /build/frontend/dist /usr/share/nginx/html
+COPY --chown=101:101 frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=101:101 --from=frontend-builder /build/frontend/dist /usr/share/nginx/html
 
 EXPOSE 5174
 

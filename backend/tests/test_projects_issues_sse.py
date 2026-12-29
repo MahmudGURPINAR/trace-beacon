@@ -42,7 +42,7 @@ def test_health_endpoint(client: TestClient) -> None:
 def test_projects_crud_conflict_clear_and_cascade_delete(
     app_factory: Callable[..., Any],
 ) -> None:
-    """Projects support create, 409 conflict, list counts, clear events (keep project), and cascade delete."""
+    """Projects support create, 409 conflict, list counts, clear events, and cascade delete."""
     with app_factory(spike_threshold=2) as bundle:
         client = bundle.client
         db_path = bundle.db_path
@@ -62,8 +62,12 @@ def test_projects_crud_conflict_clear_and_cascade_delete(
 
         # Ingest 2 events to create an issue, 2 events, and 1 spike alert (threshold=2)
         headers = {"X-API-Key": project["api_key"]}
-        ev1 = client.post("/api/v1/ingest", json=make_event_payload(message="err 1"), headers=headers)
-        ev2 = client.post("/api/v1/ingest", json=make_event_payload(message="err 2"), headers=headers)
+        ev1 = client.post(
+            "/api/v1/ingest", json=make_event_payload(message="err 1"), headers=headers
+        )
+        ev2 = client.post(
+            "/api/v1/ingest", json=make_event_payload(message="err 2"), headers=headers
+        )
         assert ev1.status_code == 201
         assert ev2.status_code == 201
         assert ev2.json()["spike_triggered"] is True
@@ -97,8 +101,14 @@ def test_projects_crud_conflict_clear_and_cascade_delete(
         assert client.delete("/api/v1/projects/non-existent/events").status_code == 404
 
         # API key still works after clear; create fresh data before cascade delete
-        assert client.post("/api/v1/ingest", json=make_event_payload(message="fresh 1"), headers=headers).status_code == 201
-        assert client.post("/api/v1/ingest", json=make_event_payload(message="fresh 2"), headers=headers).status_code == 201
+        fresh1 = client.post(
+            "/api/v1/ingest", json=make_event_payload(message="fresh 1"), headers=headers
+        )
+        fresh2 = client.post(
+            "/api/v1/ingest", json=make_event_payload(message="fresh 2"), headers=headers
+        )
+        assert fresh1.status_code == 201
+        assert fresh2.status_code == 201
 
         del_res = client.delete(f"/api/v1/projects/{project['id']}")
         assert del_res.status_code == 200
@@ -111,10 +121,19 @@ def test_projects_crud_conflict_clear_and_cascade_delete(
         conn = sqlite3.connect(str(db_path))
         try:
             pid = project["id"]
-            assert conn.execute("SELECT COUNT(*) FROM projects WHERE id = ?", (pid,)).fetchone()[0] == 0
-            assert conn.execute("SELECT COUNT(*) FROM issues WHERE project_id = ?", (pid,)).fetchone()[0] == 0
-            assert conn.execute("SELECT COUNT(*) FROM events WHERE project_id = ?", (pid,)).fetchone()[0] == 0
-            assert conn.execute("SELECT COUNT(*) FROM spike_alerts WHERE project_id = ?", (pid,)).fetchone()[0] == 0
+            proj_cnt = conn.execute(
+                "SELECT COUNT(*) FROM projects WHERE id = ?", (pid,)
+            ).fetchone()[0]
+            iss_cnt = conn.execute(
+                "SELECT COUNT(*) FROM issues WHERE project_id = ?", (pid,)
+            ).fetchone()[0]
+            ev_cnt = conn.execute(
+                "SELECT COUNT(*) FROM events WHERE project_id = ?", (pid,)
+            ).fetchone()[0]
+            alert_cnt = conn.execute(
+                "SELECT COUNT(*) FROM spike_alerts WHERE project_id = ?", (pid,)
+            ).fetchone()[0]
+            assert (proj_cnt, iss_cnt, ev_cnt, alert_cnt) == (0, 0, 0, 0)
         finally:
             conn.close()
 
@@ -123,7 +142,7 @@ def test_issues_list_filter_search_pagination_detail_and_status_update(
     client: TestClient,
     demo_project: dict[str, Any],
 ) -> None:
-    """Issues endpoints support project/status/search filters, pagination, detail, and status updates."""
+    """Issues endpoints support project/status/search filters, pagination, detail, status update."""
     second_project = client.post("/api/v1/projects", json={"name": "Mobil API"}).json()
 
     demo_headers = {"X-API-Key": demo_project["api_key"]}
@@ -356,7 +375,7 @@ def test_hourly_stats_empty_zero_filled_and_real_ingest_counts(
 
 
 def test_event_broker_threadsafe_publish_heartbeat_and_bounded_queue() -> None:
-    """EventBroker delivers sync-thread events, emits ': ping' heartbeats, and drops oldest when full."""
+    """EventBroker delivers sync events, emits ': ping', and drops oldest when queue is full."""
 
     async def _run() -> None:
         broker = EventBroker(max_queue_size=3)
@@ -383,7 +402,7 @@ def test_event_broker_threadsafe_publish_heartbeat_and_bounded_queue() -> None:
         remaining = [chunk async for chunk in stream_gen]
         assert remaining == []
 
-        # 2. Slow subscriber queue overflow (maxsize=3) must never block publisher and keeps latest 3
+        # 2. Slow subscriber queue overflow (maxsize=3) drops oldest without blocking publisher
         slow_broker = EventBroker(max_queue_size=3)
         sub = slow_broker.subscribe()
         _, queue = sub
@@ -399,7 +418,7 @@ def test_event_broker_threadsafe_publish_heartbeat_and_bounded_queue() -> None:
 
 
 def test_sse_stream_endpoint_broadcasts_all_platform_event_types(tmp_path: Path) -> None:
-    """GET /api/v1/stream emits connected, event_ingested, spike_alert, issue_updated, project_cleared, project_deleted."""
+    """GET /api/v1/stream emits all platform SSE event types end-to-end."""
     db_path = tmp_path / "sse_e2e.db"
     settings = Settings(
         db_path=db_path,
@@ -463,7 +482,9 @@ def test_sse_stream_endpoint_broadcasts_all_platform_event_types(tmp_path: Path)
             assert await next_event() == ("connected", {"status": "connected"})
 
             transport = httpx.ASGITransport(app=application)
-            async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8010") as ac:
+            async with httpx.AsyncClient(
+                transport=transport, base_url="http://127.0.0.1:8010"
+            ) as ac:
                 proj_res = await ac.post("/api/v1/projects", json={"name": "SSE Live Project"})
                 assert proj_res.status_code == 201
                 project = proj_res.json()
