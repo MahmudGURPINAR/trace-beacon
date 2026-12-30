@@ -94,8 +94,8 @@ export function HourlyChart({
                         bucket.count === 0
                           ? "var(--border-hairline)"
                           : isHovered
-                            ? "var(--text-ink)"
-                            : "var(--text-body)",
+                            ? "var(--accent-hover)"
+                            : "var(--accent)",
                     }}
                   />
                 </button>

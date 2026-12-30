@@ -45,7 +45,7 @@ export function TopBar({
             aria-label="TRACE BEACON ana sayfa"
           >
             <span
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px]"
+              className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-[6px]"
               style={{
                 backgroundColor: "var(--accent)",
                 color: "var(--accent-fg)",

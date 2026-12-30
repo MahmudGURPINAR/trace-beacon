@@ -390,7 +390,11 @@ export function TestLabView({
                       type="button"
                       onClick={() => void handlePythonScenario(item.id, item.title)}
                       disabled={!targetProject || runningKey !== null}
-                      className="tb-btn shrink-0"
+                      className={
+                        item.id === "spike_storm"
+                          ? "tb-btn tb-btn-primary shrink-0"
+                          : "tb-btn shrink-0"
+                      }
                     >
                       <Play className="h-3 w-3" aria-hidden="true" />
                       {isRunning ? "Gönderiliyor..." : "Tetikle"}
@@ -536,7 +540,10 @@ export function TestLabView({
                 <div
                   key={entry.id}
                   className="p-4 space-y-2"
-                  style={{ borderColor: "var(--border-hairline)" }}
+                  style={{
+                    borderColor: "var(--border-hairline)",
+                    borderLeft: `3px solid ${entry.ok ? "var(--sem-live)" : "var(--sem-error)"}`,
+                  }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 caption-mono">
@@ -544,7 +551,7 @@ export function TestLabView({
                         className="inline-block h-1.5 w-1.5 rounded-full"
                         style={{
                           backgroundColor: entry.ok
-                            ? "var(--sem-info)"
+                            ? "var(--sem-live)"
                             : "var(--sem-error)",
                         }}
                       />
@@ -599,7 +606,7 @@ export function TestLabView({
                           type="button"
                           onClick={() => onOpenIssue(entry.issueId!)}
                           className="inline-flex items-center gap-1 caption-mono cursor-pointer hover:underline"
-                          style={{ color: "var(--sem-info)" }}
+                          style={{ color: "var(--accent-text)" }}
                         >
                           Hata Detayına Git
                           <ArrowUpRight className="h-3 w-3" aria-hidden="true" />

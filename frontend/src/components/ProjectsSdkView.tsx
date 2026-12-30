@@ -76,7 +76,6 @@ export function ProjectsSdkView({
     try {
       const created = await createProject(trimmed);
       setNewProjectName("");
-      setSelectedProjectId(created.id);
       setCreatedKeyInfo({
         id: created.id,
         name: created.name,
@@ -85,6 +84,7 @@ export function ProjectsSdkView({
       onProjectCreated(created);
       setFeedback(`"${created.name}" projesi oluşturuldu.`);
       await onProjectsChanged();
+      setSelectedProjectId(created.id);
     } catch (err: unknown) {
       if (err instanceof ApiError && err.status === 409) {
         setFormError("Bu isimde bir proje zaten mevcut.");
@@ -177,6 +177,7 @@ export function ProjectsSdkView({
           style={{
             backgroundColor: "var(--sem-error-soft)",
             borderColor: "var(--sem-error-border)",
+            borderLeft: "3px solid var(--sem-error)",
             color: "var(--sem-error-text)",
           }}
           role="alert"
@@ -191,6 +192,7 @@ export function ProjectsSdkView({
           style={{
             backgroundColor: "var(--sem-warning-soft)",
             borderColor: "var(--sem-warning-border)",
+            borderLeft: "3px solid var(--sem-warning)",
             color: "var(--text-ink)",
           }}
           role="status"
@@ -255,8 +257,9 @@ export function ProjectsSdkView({
         <div
           className="rounded-[8px] border px-4 py-3 text-[13px]"
           style={{
-            backgroundColor: "var(--sem-info-soft)",
-            borderColor: "var(--sem-info-border)",
+            backgroundColor: "var(--sem-live-soft)",
+            borderColor: "var(--sem-live-border)",
+            borderLeft: "3px solid var(--sem-live)",
             color: "var(--text-ink)",
           }}
           role="status"
@@ -317,7 +320,7 @@ export function ProjectsSdkView({
                 Henüz proje yok. Yukarıdaki formdan ilk projenizi oluşturun.
               </div>
             ) : (
-              <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+              <div className="p-3 space-y-2.5">
                 {projects.map((project) => {
                   const isSelected = selectedProject?.id === project.id;
                   const isConfirmClear =
@@ -331,9 +334,12 @@ export function ProjectsSdkView({
                   return (
                     <div
                       key={project.id}
-                      className="p-4 transition-colors duration-150"
+                      className="rounded-[6px] border p-4 transition-colors duration-150"
                       style={{
-                        borderColor: "var(--border-hairline)",
+                        borderColor: isSelected
+                          ? "var(--selected-project-border)"
+                          : "var(--border-hairline)",
+                        borderLeftWidth: isSelected ? "3px" : "1px",
                         backgroundColor: isSelected
                           ? "var(--bg-surface-2)"
                           : "var(--bg-surface)",

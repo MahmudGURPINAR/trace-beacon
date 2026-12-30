@@ -202,6 +202,7 @@ export function IssueDetailView({
           style={{
             backgroundColor: "var(--sem-error-soft)",
             borderColor: "var(--sem-error-border)",
+            borderLeft: "3px solid var(--sem-error)",
             color: "var(--sem-error-text)",
           }}
           role="alert"
@@ -210,7 +211,10 @@ export function IssueDetailView({
         </div>
       )}
 
-      <section className="tb-panel overflow-hidden">
+      <section
+        className="tb-panel overflow-hidden"
+        style={{ borderLeft: `3px solid ${STATUS_DOT_COLOR[detail.status]}` }}
+      >
         <div className="p-5 space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 text-[13px] font-medium">
@@ -247,7 +251,7 @@ export function IssueDetailView({
             >
               <span>Parmak izi: {detail.fingerprint.slice(0, 12)}</span>
               {copiedKey === "fingerprint" ? (
-                <Check className="h-3 w-3" style={{ color: "var(--sem-info)" }} aria-hidden="true" />
+                <Check className="h-3 w-3" style={{ color: "var(--sem-live)" }} aria-hidden="true" />
               ) : (
                 <Copy className="h-3 w-3" aria-hidden="true" />
               )}

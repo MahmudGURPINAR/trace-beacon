@@ -190,6 +190,7 @@ export function IssueFeedView({
                 style={{
                   backgroundColor: "var(--sem-error-soft)",
                   borderColor: "var(--sem-error-border)",
+                  borderLeft: "3px solid var(--sem-error)",
                 }}
               >
                 <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -294,9 +295,9 @@ export function IssueFeedView({
             </div>
           </div>
 
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-[320px]">
             <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
+              className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2"
               style={{ color: "var(--text-mute)" }}
               aria-hidden="true"
             />
@@ -309,7 +310,7 @@ export function IssueFeedView({
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Hata türü, mesaj veya dosya ara..."
-              className="tb-input w-full pl-8 pr-7"
+              className="tb-input w-full pl-9 pr-8"
             />
             {searchInput && (
               <button
@@ -331,6 +332,7 @@ export function IssueFeedView({
             style={{
               backgroundColor: "var(--sem-error-soft)",
               borderColor: "var(--sem-error-border)",
+              borderLeft: "3px solid var(--sem-error)",
               color: "var(--sem-error-text)",
             }}
             role="alert"

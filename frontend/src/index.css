@@ -23,6 +23,7 @@
   --accent-hover: #ff6d38;
   --accent-fg: #0a0a0a;
   --accent-text: #ff5a1f;
+  --selected-project-border: #ff5a1f;
   --cta-primary-bg: #ff5a1f;
   --cta-primary-fg: #0a0a0a;
   --cta-primary-hover: #ff6d38;
@@ -59,6 +60,7 @@
   --accent-hover: #e84e15;
   --accent-fg: #0a0a0a;
   --accent-text: #c93b08;
+  --selected-project-border: #171717;
   --cta-primary-bg: #ff5a1f;
   --cta-primary-fg: #0a0a0a;
   --cta-primary-hover: #e84e15;
