@@ -576,7 +576,7 @@ export function TestLabView({
                           style={{
                             backgroundColor: "var(--sem-warning-soft)",
                             borderColor: "var(--sem-warning-border)",
-                            color: "var(--sem-warning)",
+                            color: "var(--sem-warning-text)",
                           }}
                         >
                           Yeniden Açıldı

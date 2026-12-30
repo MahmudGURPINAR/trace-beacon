@@ -10,7 +10,6 @@
     "preview": "vite preview --host localhost --port 5174 --strictPort"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.2.5",
     "@fontsource/jetbrains-mono": "^5.2.5",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",

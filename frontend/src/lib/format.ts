@@ -10,7 +10,7 @@ export const STATUS_LABELS: Record<IssueStatus, string> = {
 export const STATUS_DOT_COLOR: Record<IssueStatus, string> = {
   open: "var(--sem-error)",
   reopened: "var(--sem-warning)",
-  resolved: "var(--sem-info)",
+  resolved: "var(--sem-live)",
   ignored: "var(--text-mute)",
 };
 

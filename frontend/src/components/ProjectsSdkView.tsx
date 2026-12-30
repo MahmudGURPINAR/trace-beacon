@@ -199,7 +199,7 @@ export function ProjectsSdkView({
             <div>
               <div
                 className="text-[13px] font-medium"
-                style={{ color: "var(--sem-warning)" }}
+                style={{ color: "var(--sem-warning-text)" }}
               >
                 Tek seferlik API Key — {createdKeyInfo.name}
               </div>

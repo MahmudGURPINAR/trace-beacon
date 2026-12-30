@@ -40,36 +40,47 @@ export function TopBar({
           <button
             type="button"
             onClick={() => onSelectTab("feed")}
-            className="flex items-center gap-2 text-left cursor-pointer rounded-[6px] py-1 pr-1"
+            className="flex items-center gap-2.5 text-left cursor-pointer rounded-[6px] py-1 pr-1"
             style={{ color: "var(--text-ink)" }}
-            aria-label="trace-beacon ana sayfa"
+            aria-label="TRACE BEACON ana sayfa"
           >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
+            <span
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px]"
+              style={{
+                backgroundColor: "var(--accent)",
+                color: "var(--accent-fg)",
+              }}
             >
-              <path
-                d="M 21.36 10.35 A 9.5 9.5 0 1 1 13.65 2.64"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeOpacity="0.55"
-              />
-              <circle cx="12" cy="12" r="2.1" fill="currentColor" />
-              <circle cx="18.7" cy="5.3" r="2.1" fill="currentColor" />
-            </svg>
-            <span className="font-mono text-[14px] font-semibold tracking-[-0.02em]">
-              trace-beacon
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                aria-hidden="true"
+              >
+                <path
+                  d="M 21.36 10.35 A 9.5 9.5 0 1 1 13.65 2.64"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 17.5 12 A 5.5 5.5 0 1 1 12 6.5"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeOpacity="0.55"
+                />
+                <circle cx="12" cy="12" r="2.1" fill="currentColor" />
+                <circle cx="18.7" cy="5.3" r="2.1" fill="currentColor" />
+              </svg>
+            </span>
+            <span
+              className="text-[20px] leading-none font-bold uppercase tracking-[0.04em]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              TRACE BEACON
             </span>
           </button>
 
